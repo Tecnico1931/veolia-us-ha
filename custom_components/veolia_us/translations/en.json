@@ -1,0 +1,142 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Veolia Water US (MyWater)",
+        "description": "Choose how to authenticate with mywater.veolia.us. Browser Session Cookies work reliably even when Cloudflare challenges automated logins; Username & Password supports Email/SMS OTP when direct login is allowed from your network.",
+        "data": {
+          "auth_method": "Authentication method"
+        }
+      },
+      "cookies": {
+        "title": "Browser Session Cookies",
+        "description": "Sign in to https://mywater.veolia.us in your browser (completing Cloudflare and Email/SMS OTP). Open DevTools -> Network, right-click any mywater.veolia.us request -> Copy as cURL (or copy the Cookie header), and paste it below.",
+        "data": {
+          "cookies": "Cookie header or 'Copy as cURL' command",
+          "user_agent": "User-Agent override (optional, auto-detected from cURL)",
+          "unit": "Preferred volume unit",
+          "backfill_days": "Initial hourly backfill window (days)"
+        }
+      },
+      "credentials": {
+        "title": "Veolia Water US Login",
+        "description": "Enter your mywater.veolia.us credentials. If Veolia prompts for an Email or SMS verification code, you will be asked for it in the next step. If Cloudflare blocks automated login from your host, go back and use Browser Session Cookies.",
+        "data": {
+          "username": "Username / Email",
+          "password": "Password",
+          "unit": "Preferred volume unit",
+          "backfill_days": "Initial hourly backfill window (days)"
+        }
+      },
+      "otp_channel": {
+        "title": "Select Verification Method",
+        "description": "{prompt}",
+        "data": {
+          "channel": "Delivery method"
+        }
+      },
+      "otp_code": {
+        "title": "Enter Verification Code",
+        "description": "{prompt}",
+        "data": {
+          "otp_code": "Email / SMS verification code"
+        }
+      },
+      "select_account": {
+        "title": "Select Water Account",
+        "description": "Multiple Veolia Water accounts were found. Choose which account to add.",
+        "data": {
+          "account_id": "Water account"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate Veolia Water US",
+        "description": "Your mywater.veolia.us session expired or requires fresh verification. Choose how to reconnect without losing any history or entities.",
+        "data": {
+          "auth_method": "Reauthentication method"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach mywater.veolia.us. Check your internet connection and try again.",
+      "cloudflare_blocked": "Cloudflare presented a security check on direct login. Please go back and use 'Browser Session Cookies / Copy as cURL' after signing in through your browser.",
+      "invalid_auth": "Authentication failed or session cookies have expired.",
+      "invalid_cookies": "No valid cookies found. Paste a Cookie header (name=value; ...) or a full 'Copy as cURL' command from DevTools.",
+      "invalid_otp": "Verification code was rejected or expired. Please try again.",
+      "unknown": "Unexpected error communicating with mywater.veolia.us."
+    },
+    "abort": {
+      "already_configured": "This Veolia Water account is already configured.",
+      "reauth_successful": "Successfully reauthenticated with Veolia Water US.",
+      "unknown": "Setup aborted due to an unexpected error."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Veolia Water US Options",
+        "description": "Adjust display units, polling frequency, historical backfill window, and optional estimated water cost statistics.",
+        "data": {
+          "unit": "Preferred volume unit",
+          "scan_interval_hours": "Polling interval (hours)",
+          "backfill_days": "Full backfill window (days)",
+          "import_cost_stats": "Also import estimated hourly water cost statistics (USD)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "current_bill_usage": {
+        "name": "Current bill usage"
+      },
+      "yesterday_usage": {
+        "name": "Yesterday usage"
+      },
+      "last_7_days_usage": {
+        "name": "Last 7 days usage"
+      },
+      "last_30_days_usage": {
+        "name": "Last 30 days usage"
+      },
+      "meter_register": {
+        "name": "Meter register reading"
+      },
+      "last_billed_usage": {
+        "name": "Last billed usage"
+      },
+      "balance_due": {
+        "name": "Balance due"
+      },
+      "due_date": {
+        "name": "Payment due date"
+      },
+      "last_payment": {
+        "name": "Last payment"
+      },
+      "bill_consumption_charge": {
+        "name": "Last bill consumption charge"
+      },
+      "bill_base_charge": {
+        "name": "Last bill base charge"
+      },
+      "bill_fees_taxes": {
+        "name": "Last bill fees and taxes"
+      },
+      "latest_meter_reading_time": {
+        "name": "Latest meter reading time"
+      },
+      "unread_messages": {
+        "name": "Unread messages"
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Refresh water data"
+      },
+      "full_backfill": {
+        "name": "Re-run full backfill"
+      }
+    }
+  }
+}

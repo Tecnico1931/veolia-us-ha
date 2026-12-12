@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><title>Bill Details | Veolia Water</title></head>
+<body>
+  <a href="/user/logout?token=TEST_CSRF_TOKEN">Log out</a>
+  <div class="bill-detail-summary">
+    <div class="future-payment"><span class="due-balance">$100.83</span></div>
+    <div class="due-date"><span class="due-date-data">Account is Current</span></div>
+  </div>
+  <div class="bills-wrapper">
+    <div class="total-bal-due"><span class="bill-text">12/02/26</span></div>
+    <div class="service-dates"><span class="bill-text">10/29/26 - 12/02/26</span></div>
+    <div class="prev-bal"><span class="bill-text"><span class="amount">$107.63 (11/13/26)</span></span></div>
+  </div>
+  <div id="block-cp-veolia-legacy-understandingyourbill">
+    <div class="service-consumption-container">
+      <div class="service-consumption-list">
+        <div class="service-consumption-list-item">
+          <div class="left_cont">14%</div>
+          <div class="right_cont"><h3>Fee/Surcharge/Tax $13.62</h3>State and local surcharges.</div>
+        </div>
+        <div class="service-consumption-list-item">
+          <div class="left_cont">24%</div>
+          <div class="right_cont"><h3>Water Consumption Charge $24.11</h3>Usage charges.</div>
+        </div>
+        <div class="service-consumption-list-item">
+          <div class="left_cont">63%</div>
+          <div class="right_cont"><h3>Water Base Charge $63.10</h3>Fixed service charge.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="block-cp-veolia-legacy-watersummary">
+    <table class="water-summary-table">
+      <tbody>
+        <tr>
+          <td td-label="Meter Number">99887766</td>
+          <td td-label="Meter Reading">
+            <span class="current_meter_read">133</span>
+            <span class="previous_meter_read">Last reading: 129</span>
+          </td>
+          <td td-label="Total Usage">4 CCF (2,992 gal)</td>
+          <td td-label="Read Type">Actual</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>

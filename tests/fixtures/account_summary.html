@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>Account Summary | Veolia Water</title>
+  <meta name="Generator" content="Drupal 11 (https://www.drupal.org)" />
+</head>
+<body>
+  <header>
+    <a href="/user/logout?token=TEST_CSRF_TOKEN">Log out</a>
+  </header>
+  <main>
+    <div id="block-cp-veolia-legacy-youraccounts">
+      <div class="your-account-container">
+        <div class="your-account-wrapper single-account">
+          <p class="text data-nickname">1234567890-100 MAIN ST</p>
+          <div class="acc-number">Account Number: 10001234567890</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="block-cp-veolia-legacy-useraccountssummary">
+      <div class="total-bal-wrapper single-account-container">
+        <div class="future-payment">
+          <span class="due-balance">$100.83</span>
+        </div>
+        <div class="due-date">
+          <span class="due-date-data">Dec 17, 2026</span>
+        </div>
+        <div class="bills-wrapper">
+          <div class="total-bal-due">
+            <span class="bill-heading">Bill Date</span>
+            <span class="bill-text">12/02/26</span>
+          </div>
+          <div class="service-dates">
+            <span class="bill-heading">Service Dates</span>
+            <span class="bill-text">10/29/26 - 12/02/26</span>
+          </div>
+          <div class="prev-bal">
+            <span class="bill-heading">Last Payment</span>
+            <span class="bill-text">$107.63 (11/13/26)</span>
+          </div>
+        </div>
+        <div class="view-details">
+          <a href="/account/1234567890/bill/987654321">View Details</a>
+        </div>
+        <a class="view-current-statement" href="/download-bill-pdf/987654321/1234567890?view=1">View Statement</a>
+      </div>
+    </div>
+
+    <div id="block-cp-veolia-legacy-waterusagechartblock">
+      <div class="suez-wu-info">Showing: <span>current bill</span></div>
+      <div class="gallans-info-wrapper">
+        <div class="gallans-info">
+          <div class="gallans-count" id="total_gallons">2827.44 Gallons</div>
+        </div>
+      </div>
+      <div class="water-usage-footer">
+        <a href="/water-usage/1234567890">View Water Usage</a>
+      </div>
+    </div>
+
+    <div id="block-cp-veolia-legacy-watersummary">
+      <div class="summary-container">
+        <div class="table-1">
+          <table class="water-summary-table">
+            <tbody>
+              <tr>
+                <td td-label="Meter Number">99887766</td>
+                <td td-label="Meter Reading">
+                  <span class="current_meter_read">133</span>
+                  <span class="previous_meter_read">Last reading: 129</span>
+                </td>
+                <td td-label="Total Usage">4 CCF (2,992 gal)</td>
+                <td td-label="Read Type">Actual</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
