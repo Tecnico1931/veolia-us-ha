@@ -1,18 +1,124 @@
 """Veolia Water US (MyWater) integration for Home Assistant."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import logging
+from typing import TYPE_CHECKING, Any
 
-from .const import DOMAIN, PLATFORMS
+from .const import (
+    CONF_ACCOUNT_ID,
+    CONF_COOKIES,
+    CONF_USER_AGENT,
+    DOMAIN,
+    PLATFORMS,
+)
+from .parser import parse_cookie_input
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import HomeAssistant, ServiceCall
+
+_LOGGER = logging.getLogger(__name__)
+SERVICE_UPDATE_SESSION = "update_session"
+
+
+def normalize_service_cookies(
+    raw_cookies: dict[str, Any] | str,
+    user_agent: str | None = None,
+) -> tuple[dict[str, str], str | None]:
+    """Normalize cookies passed to the update_session service (dict, header, or cURL)."""
+    if isinstance(raw_cookies, dict):
+        cleaned = {
+            str(k).strip(): str(v).strip()
+            for k, v in raw_cookies.items()
+            if str(k).strip() and str(v).strip()
+        }
+        return cleaned, (user_agent.strip() if user_agent else None)
+
+    parsed, detected_ua = parse_cookie_input(str(raw_cookies))
+    final_ua = (user_agent or detected_ua or "").strip() or None
+    return parsed, final_ua
+
+
+async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
+    """Register domain-level services (available even while an entry awaits reauth)."""
+    import voluptuous as vol
+    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.helpers import config_validation as cv
+
+    if hass.services.has_service(DOMAIN, SERVICE_UPDATE_SESSION):
+        return True
+
+    service_schema = vol.Schema(
+        {
+            vol.Required("cookies"): vol.Any(cv.string, dict),
+            vol.Optional("user_agent"): cv.string,
+            vol.Optional("account_id"): cv.string,
+            vol.Optional("refresh", default=True): cv.boolean,
+        }
+    )
+
+    async def _handle_update_session(call: ServiceCall) -> None:
+        cookies, ua = normalize_service_cookies(
+            call.data["cookies"], call.data.get("user_agent")
+        )
+        if not cookies:
+            raise HomeAssistantError(
+                "No valid cookies were provided to veolia_us.update_session."
+            )
+
+        target_account = (call.data.get("account_id") or "").strip()
+        should_refresh = bool(call.data.get("refresh", True))
+        entries = hass.config_entries.async_entries(DOMAIN)
+        matched = [
+            entry
+            for entry in entries
+            if not target_account or entry.data.get(CONF_ACCOUNT_ID) == target_account
+        ]
+        if not matched:
+            raise HomeAssistantError(
+                f"No Veolia Water US config entry found"
+                + (f" for account_id={target_account}" if target_account else "")
+                + ". Add the Veolia Water US integration first."
+            )
+
+        for entry in matched:
+            new_data = dict(entry.data)
+            new_data[CONF_COOKIES] = cookies
+            if ua:
+                new_data[CONF_USER_AGENT] = ua
+            hass.config_entries.async_update_entry(entry, data=new_data)
+
+            coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+            if coordinator is not None:
+                coordinator.client.load_cookies(cookies)
+                if ua:
+                    coordinator.client._user_agent = ua  # noqa: SLF001
+                if should_refresh:
+                    await coordinator.async_request_refresh()
+            elif should_refresh:
+                # Entry was unloaded or awaiting reauth — reload to recover automatically
+                await hass.config_entries.async_reload(entry.entry_id)
+
+        _LOGGER.info(
+            "Updated Veolia Water US session cookies for %d config entry(s)",
+            len(matched),
+        )
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_UPDATE_SESSION,
+        _handle_update_session,
+        schema=service_schema,
+    )
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Veolia Water US from a config entry."""
     from .coordinator import VeoliaUSCoordinator
+
+    # Ensure service is registered even if entry was added via UI without yaml setup
+    await async_setup(hass, {})
 
     coordinator = VeoliaUSCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()

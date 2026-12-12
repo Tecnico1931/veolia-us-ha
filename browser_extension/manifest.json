@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Veolia Water US — Home Assistant Cookie Helper",
+  "short_name": "Veolia US HA",
+  "version": "0.2.0",
+  "description": "Copies or pushes your authenticated mywater.veolia.us browser session cookies (including HttpOnly cookies) directly to Home Assistant.",
+  "permissions": [
+    "cookies",
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://mywater.veolia.us/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Veolia Water US — HA Cookie Helper",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "128": "icons/icon128.png",
+      "256": "icons/icon256.png"
+    }
+  },
+  "icons": {
+    "128": "icons/icon128.png",
+    "256": "icons/icon256.png"
+  }
+}

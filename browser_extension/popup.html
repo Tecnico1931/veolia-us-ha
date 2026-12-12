@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Veolia Water US — HA Cookie Helper</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <img src="icons/icon128.png" alt="Veolia US" class="logo" />
+      <div>
+        <h1>Veolia Water US</h1>
+        <p class="subtitle">Home Assistant Cookie Helper</p>
+      </div>
+    </header>
+
+    <section class="card" id="session-card">
+      <div class="status-row">
+        <span class="badge badge-warn" id="status-badge">Checking…</span>
+        <button class="link-btn" id="open-portal-btn" type="button">Open Portal ↗</button>
+      </div>
+      <p class="meta" id="session-meta">Reading mywater.veolia.us cookies…</p>
+      <div class="btn-row">
+        <button class="btn btn-secondary" id="copy-curl-btn" type="button" disabled>
+          Copy for HA Setup
+        </button>
+        <button class="btn btn-ghost" id="copy-header-btn" type="button" disabled>
+          Copy Cookie Header
+        </button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Direct Push to Home Assistant</h2>
+      <p class="hint">
+        Pushes fresh cookies directly to <code>veolia_us.update_session</code> without opening DevTools.
+      </p>
+
+      <label class="field">
+        <span>Home Assistant URL</span>
+        <input
+          type="url"
+          id="ha-url"
+          placeholder="https://ha.example.com"
+          autocomplete="off"
+        />
+      </label>
+
+      <label class="field">
+        <span>Long-Lived Access Token</span>
+        <div class="token-wrap">
+          <input
+            type="password"
+            id="ha-token"
+            placeholder="Paste token from HA Profile → Security"
+            autocomplete="off"
+          />
+          <button class="icon-btn" id="toggle-token-btn" type="button" title="Show/hide token">👁</button>
+        </div>
+      </label>
+
+      <label class="field">
+        <span>Account ID <small>(optional — leave blank for all)</small></span>
+        <input
+          type="text"
+          id="account-id"
+          placeholder="10-digit account ID (optional)"
+          autocomplete="off"
+        />
+      </label>
+
+      <label class="checkbox-row">
+        <input type="checkbox" id="auto-sync" />
+        <span>Auto-push cookies whenever I sign into mywater.veolia.us</span>
+      </label>
+
+      <button class="btn btn-primary" id="push-ha-btn" type="button" disabled>
+        Push Cookies to Home Assistant
+      </button>
+      <p class="feedback" id="feedback" role="status"></p>
+      <p class="meta" id="last-sync"></p>
+    </section>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

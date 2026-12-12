@@ -138,5 +138,29 @@
         "name": "Re-run full backfill"
       }
     }
+  },
+  "services": {
+    "update_session": {
+      "name": "Update session cookies",
+      "description": "Push fresh mywater.veolia.us browser session cookies (for example from the Veolia Water US Cookie Helper browser extension) and optionally trigger an immediate refresh.",
+      "fields": {
+        "cookies": {
+          "name": "Session cookies",
+          "description": "Cookie header string, pasted cURL command, or JSON object of cookie name/value pairs."
+        },
+        "user_agent": {
+          "name": "User-Agent",
+          "description": "Optional browser User-Agent string matching the session cookies."
+        },
+        "account_id": {
+          "name": "Account ID",
+          "description": "Optional 10-digit Veolia account ID to target when multiple accounts are configured."
+        },
+        "refresh": {
+          "name": "Refresh immediately",
+          "description": "Trigger an immediate data refresh (or reload an expired entry) after saving the new cookies."
+        }
+      }
+    }
   }
 }

@@ -59,12 +59,16 @@ Or manually in HACS:
 1. Click the badge above (or go to **Settings → Devices & services → Add Integration** and search for **Veolia Water US (MyWater)**).
 2. Choose your authentication method:
 
-### Method A: Browser Session Cookies / Copy as cURL *(most reliable with Cloudflare)*
+### Method A: Browser Session Cookies (Easiest with our Cookie Helper Extension)
 
-1. Sign into [`https://mywater.veolia.us`](https://mywater.veolia.us) in Chrome, Edge, Firefox, or Safari (complete Cloudflare verification and your Email/SMS OTP as usual).
-2. Open browser **DevTools** (`F12` or `Cmd+Option+I`) → **Network** tab → reload `/account-summary`.
-3. Right-click the `account-summary` request → **Copy → Copy as cURL** (or copy the `Cookie:` request header value).
-4. Paste the entire cURL command (or `Cookie:` header) into Home Assistant's **Browser Session Cookies** step. The integration extracts the cookies and User-Agent automatically.
+Use the included **[Veolia Water US — Cookie Helper Browser Extension](browser_extension/README.md)** (Chrome, Edge, Brave, Arc) — no DevTools required:
+
+1. Download `veolia-us-cookie-helper.zip` from the [latest Release](https://github.com/Tecnico1931/veolia-us-ha/releases/latest), unzip it, and load it unpacked at `chrome://extensions` (with **Developer mode** enabled).
+2. Sign into [`https://mywater.veolia.us`](https://mywater.veolia.us) normally (completing Cloudflare + Email/SMS OTP).
+3. Click the extension toolbar icon → **Copy for HA Setup** → paste directly into Home Assistant's **Browser Session Cookies** step.
+4. *(Optional 1-click refresh & auto-sync)* Enter your Home Assistant URL and a Long-Lived Access Token inside the extension popup to push fresh cookies directly to `veolia_us.update_session` (or enable **Auto-push cookies whenever I sign into mywater.veolia.us**).
+
+*(Manual DevTools fallback: sign into `mywater.veolia.us`, open DevTools → Network → reload `/account-summary` → right-click `account-summary` → **Copy as cURL** → paste into Home Assistant.)*
 
 ### Method B: Username & Password (+ Email/SMS OTP)
 

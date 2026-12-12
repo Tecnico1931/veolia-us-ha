@@ -1,0 +1,23 @@
+update_session:
+  fields:
+    cookies:
+      required: true
+      example: "SSESS12345=abcdef; cf_clearance=xyz987"
+      selector:
+        text:
+          multiline: true
+    user_agent:
+      required: false
+      example: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
+      selector:
+        text:
+    account_id:
+      required: false
+      example: "1234567890"
+      selector:
+        text:
+    refresh:
+      required: false
+      default: true
+      selector:
+        boolean:
