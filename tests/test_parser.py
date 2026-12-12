@@ -196,6 +196,83 @@ class TestParsers(unittest.TestCase):
         self.assertEqual(pts[0].gallons, 119.68)
         self.assertEqual(pts[1].data_flag, "PARTIAL")
 
+    def test_parse_drupal_big_pipe_streamed_summary_and_bill(self) -> None:
+        """Verify Drupal 11 BigPipe <script type='application/vnd.drupal-ajax'> hydration."""
+        import json as _json
+
+        summary_fragment = (
+            '<div id="block-cp-veolia-legacy-useraccountssummary">'
+            '<div class="future-payment"><span class="due-balance">$100.83</span></div>'
+            '<div class="due-date"><span class="due-date-data">Dec 17, 2026</span></div>'
+            '<div class="bills-wrapper">'
+            '<div class="total-bal-due"><span class="bill-text">12/02/26</span></div>'
+            '<div class="service-dates"><span class="bill-text">10/29/26 - 12/02/26</span></div>'
+            '<div class="prev-bal"><span class="bill-text">$107.63 (11/13/26)</span></div>'
+            '</div>'
+            '<div class="view-details"><a href="/account/1234567890/bill/987654321">View Details</a></div>'
+            '</div>'
+        )
+        usage_fragment = (
+            '<div id="block-cp-veolia-legacy-waterusagechartblock">'
+            '<div id="total_gallons"></div>'
+            '<a href="/water-usage/1234567890">View Water Usage</a>'
+            '</div>'
+        )
+        bigpipe_cmds_1 = _json.dumps(
+            [{"command": "insert", "method": "replaceWith", "data": summary_fragment}]
+        )
+        bigpipe_cmds_2 = _json.dumps(
+            [
+                {"command": "insert", "method": "replaceWith", "data": usage_fragment},
+                {
+                    "command": "settings",
+                    "settings": {"waterUsage": {"totalGallons": 2827.44, "accountId": "1234567890"}},
+                },
+            ]
+        )
+        raw_html = f"""<!DOCTYPE html>
+        <html><body>
+          <a href="/user/logout">Log out</a>
+          <span data-big-pipe-placeholder-id="callback=summary"></span>
+          <span data-big-pipe-placeholder-id="callback=usage"></span>
+          <table class="water-summary-table"><tbody><tr>
+            <td td-label="Meter Number">99887766</td>
+            <td td-label="Meter Reading"><span class="current_meter_read">133</span></td>
+            <td td-label="Total Usage">4 CCF (2,992 gal)</td>
+            <td td-label="Read Type">Actual</td>
+          </tr></tbody></table>
+          <script type="application/vnd.drupal-ajax" data-big-pipe-replacement-for-placeholder-with-id="callback=summary">{bigpipe_cmds_1}</script>
+          <script type="application/vnd.drupal-ajax" data-big-pipe-replacement-for-placeholder-with-id="callback=usage">{bigpipe_cmds_2}</script>
+        </body></html>"""
+
+        summary = parse_account_summary(raw_html)
+        self.assertEqual(summary.account_id, "1234567890")
+        self.assertEqual(summary.balance_due, 100.83)
+        self.assertEqual(summary.due_date, date(2026, 12, 17))
+        self.assertEqual(summary.bill_date, date(2026, 12, 2))
+        self.assertEqual(summary.last_payment_amount, 107.63)
+        self.assertEqual(summary.last_payment_date, date(2026, 11, 13))
+        self.assertEqual(summary.latest_bill_id, "987654321")
+        self.assertEqual(summary.current_bill_gallons, 2827.44)
+        self.assertEqual(summary.meter.current_reading, 133.0)
+
+        # Also test BigPipe hydration on bill detail page
+        bill_fragment = (
+            '<div id="block-cp-veolia-legacy-understandingyourbill">'
+            '<div class="service-consumption-list-item"><div class="right_cont"><h3>Fee/Surcharge/Tax $13.62</h3></div></div>'
+            '<div class="service-consumption-list-item"><div class="right_cont"><h3>Water Consumption Charge $24.11</h3></div></div>'
+            '<div class="service-consumption-list-item"><div class="right_cont"><h3>Water Base Charge $63.10</h3></div></div>'
+            '</div>'
+        )
+        bill_cmds = _json.dumps([{"command": "insert", "data": bill_fragment}])
+        bill_html = f"""<html><body>
+          <script type="application/vnd.drupal-ajax" data-big-pipe-replacement-for-placeholder-with-id="cb">{bill_cmds}</script>
+        </body></html>"""
+        bill = parse_bill_detail(bill_html, "987654321")
+        self.assertEqual(bill.fee_surcharge_tax, 13.62)
+        self.assertEqual(bill.consumption_charge, 24.11)
+        self.assertEqual(bill.base_charge, 63.10)
+
 
 if __name__ == "__main__":
     unittest.main()

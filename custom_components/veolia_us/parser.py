@@ -184,10 +184,84 @@ class _TreeBuilder(HTMLParser):
             self._current.ordered_items.append(data)
 
 
+_BIG_PIPE_SCRIPT_RE = re.compile(
+    r"<script\b(?P<attrs>[^>]*)>(?P<body>.*?)</script>",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def extract_big_pipe_fragments_and_settings(html: str) -> tuple[list[str], dict[str, Any]]:
+    """Extract HTML fragments from Drupal 11 BigPipe scripts and merged drupalSettings.
+
+    Drupal 11 streams uncached blocks inside:
+      <script type="application/vnd.drupal-ajax" data-big-pipe-replacement-for-placeholder-with-id="...">
+        [{"command": "insert", "method": "replaceWith", "data": "<div ...>...</div>"}]
+      </script>
+    and embeds initial settings in:
+      <script type="application/json" data-drupal-selector="drupal-settings-json">{...}</script>
+    """
+    fragments: list[str] = []
+    merged_settings: dict[str, Any] = {}
+
+    for match in _BIG_PIPE_SCRIPT_RE.finditer(html):
+        attrs = match.group("attrs").lower()
+        body = match.group("body").strip()
+        if not body:
+            continue
+
+        is_big_pipe = (
+            "application/vnd.drupal-ajax" in attrs
+            or "data-big-pipe-replacement" in attrs
+        )
+        is_drupal_settings = "drupal-settings-json" in attrs
+
+        if is_big_pipe:
+            try:
+                commands = json.loads(body)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(commands, list):
+                for cmd in commands:
+                    if not isinstance(cmd, dict):
+                        continue
+                    c_type = str(cmd.get("command", "")).lower()
+                    data = cmd.get("data")
+                    if c_type in ("insert", "replace", "html", "append", "prepend") and isinstance(data, str):
+                        fragments.append(data)
+                    elif c_type == "settings" and isinstance(cmd.get("settings"), dict):
+                        _deep_merge_dict(merged_settings, cmd["settings"])
+        elif is_drupal_settings:
+            try:
+                parsed = json.loads(body)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, dict):
+                _deep_merge_dict(merged_settings, parsed)
+
+    return fragments, merged_settings
+
+
+def _deep_merge_dict(target: dict[str, Any], incoming: dict[str, Any]) -> None:
+    for key, val in incoming.items():
+        if isinstance(val, dict) and isinstance(target.get(key), dict):
+            _deep_merge_dict(target[key], val)
+        else:
+            target[key] = val
+
+
+def hydrate_drupal_big_pipe(html: str) -> str:
+    """Append Drupal BigPipe HTML replacement fragments so stdlib HTMLParser sees them."""
+    fragments, _ = extract_big_pipe_fragments_and_settings(html)
+    if not fragments:
+        return html
+    return html + "\n" + "\n".join(fragments)
+
+
 def parse_html(html: str) -> HtmlNode:
-    """Parse an HTML document into a lightweight HtmlNode tree."""
+    """Parse an HTML document (including any Drupal BigPipe fragments) into HtmlNode."""
+    hydrated = hydrate_drupal_big_pipe(html)
     builder = _TreeBuilder()
-    builder.feed(html)
+    builder.feed(hydrated)
     builder.close()
     return builder.root
 
@@ -733,7 +807,8 @@ def parse_water_summary_table(doc: HtmlNode) -> MeterSummary:
 
 
 def parse_account_summary(html: str, fallback_account_id: str | None = None) -> AccountSummary:
-    """Parse /account-summary HTML into an AccountSummary."""
+    """Parse /account-summary HTML (including Drupal BigPipe blocks) into an AccountSummary."""
+    _, drupal_settings = extract_big_pipe_fragments_and_settings(html)
     doc = parse_html(html)
 
     # Account header block
@@ -741,33 +816,42 @@ def parse_account_summary(html: str, fallback_account_id: str | None = None) -> 
     account_label: str | None = None
     account_id: str | None = None
 
-    acct_block = doc.find_by_id("block-cp-veolia-legacy-youraccounts")
-    if acct_block:
-        nick_node = acct_block.find_first("p", classes=("text", "data-nickname"))
-        if nick_node:
-            account_label = nick_node.get_text() or None
-        acc_num_node = acct_block.find_first(class_name="acc-number")
-        if acc_num_node:
-            m = re.search(r"(\d{10,16})", acc_num_node.get_text())
-            if m:
-                display_account_number = m.group(1)
-                account_id = _extract_account_id_from_text(display_account_number)
+    acct_block = doc.find_by_id("block-cp-veolia-legacy-youraccounts") or doc
+    nick_node = acct_block.find_first("p", classes=("text", "data-nickname"))
+    if nick_node:
+        account_label = nick_node.get_text() or None
+    acc_num_node = acct_block.find_first(class_name="acc-number")
+    if acc_num_node:
+        m = re.search(r"(\d{10,16})", acc_num_node.get_text())
+        if m:
+            display_account_number = m.group(1)
+            account_id = _extract_account_id_from_text(display_account_number)
 
-    # Water usage card (#block-cp-veolia-legacy-waterusagechartblock)
+    # Water usage card (#block-cp-veolia-legacy-waterusagechartblock or drupalSettings)
     current_bill_gallons: float | None = None
-    wu_block = doc.find_by_id("block-cp-veolia-legacy-waterusagechartblock")
-    if wu_block:
-        total_gal_node = wu_block.find_by_id("total_gallons")
-        if total_gal_node:
-            current_bill_gallons = _parse_float(total_gal_node.get_text())
-        if not account_id:
-            for link in wu_block.find_all("a"):
-                m = re.search(r"/water-usage/(\d{8,14})", link.attrs.get("href", ""))
-                if m:
-                    account_id = m.group(1)
-                    break
+    wu_block = doc.find_by_id("block-cp-veolia-legacy-waterusagechartblock") or doc
+    total_gal_node = wu_block.find_by_id("total_gallons")
+    if total_gal_node:
+        current_bill_gallons = _parse_float(total_gal_node.get_text())
+    if current_bill_gallons is None:
+        wu_settings = drupal_settings.get("waterUsage")
+        if isinstance(wu_settings, dict):
+            raw_total = wu_settings.get("totalGallons") or wu_settings.get("totalGallonsForAllMeters")
+            if raw_total is not None:
+                try:
+                    current_bill_gallons = float(raw_total)
+                except (ValueError, TypeError):
+                    pass
+            if not account_id and wu_settings.get("accountId"):
+                account_id = str(wu_settings["accountId"]).strip()
+    if not account_id:
+        for link in wu_block.find_all("a"):
+            m = re.search(r"/water-usage/(\d{8,14})", link.attrs.get("href", ""))
+            if m:
+                account_id = m.group(1)
+                break
 
-    # Billing summary card (#block-cp-veolia-legacy-useraccountssummary)
+    # Billing summary card (#block-cp-veolia-legacy-useraccountssummary, fallback to full doc)
     balance_due: float | None = None
     due_date: date | None = None
     due_date_raw: str | None = None
@@ -778,53 +862,52 @@ def parse_account_summary(html: str, fallback_account_id: str | None = None) -> 
     last_payment_date: date | None = None
     latest_bill_id: str | None = None
 
-    summary_block = doc.find_by_id("block-cp-veolia-legacy-useraccountssummary")
-    if summary_block:
-        bal_node = summary_block.find_first(class_name="due-balance")
-        if bal_node:
-            balance_due = _parse_money(bal_node.get_text())
+    summary_block = doc.find_by_id("block-cp-veolia-legacy-useraccountssummary") or doc
+    bal_node = summary_block.find_first(class_name="due-balance")
+    if bal_node:
+        balance_due = _parse_money(bal_node.get_text())
 
-        due_node = summary_block.find_first(class_name="due-date-data")
-        if due_node:
-            due_date_raw = due_node.get_text() or None
-            due_date = _parse_date(due_date_raw)
+    due_node = summary_block.find_first(class_name="due-date-data")
+    if due_node:
+        due_date_raw = due_node.get_text() or None
+        due_date = _parse_date(due_date_raw)
 
-        total_bal_due = summary_block.find_first(class_name="total-bal-due")
-        if total_bal_due:
-            bt = total_bal_due.find_first(class_name="bill-text")
-            if bt:
-                bill_date = _parse_date(bt.get_text())
+    total_bal_due = summary_block.find_first(class_name="total-bal-due")
+    if total_bal_due:
+        bt = total_bal_due.find_first(class_name="bill-text")
+        if bt:
+            bill_date = _parse_date(bt.get_text())
 
-        svc_dates = summary_block.find_first(class_name="service-dates")
-        if svc_dates:
-            bt = svc_dates.find_first(class_name="bill-text")
-            if bt:
-                service_start, service_end = _parse_date_range(bt.get_text())
+    svc_dates = summary_block.find_first(class_name="service-dates")
+    if svc_dates:
+        bt = svc_dates.find_first(class_name="bill-text")
+        if bt:
+            service_start, service_end = _parse_date_range(bt.get_text())
 
-        prev_bal = summary_block.find_first(class_name="prev-bal")
-        if prev_bal:
-            bt = prev_bal.find_first(class_name="bill-text")
-            if bt:
-                lp_text = bt.get_text()
-                last_payment_amount = _parse_money(lp_text)
-                date_m = re.search(r"\(([^)]+)\)", lp_text)
-                if date_m:
-                    last_payment_date = _parse_date(date_m.group(1))
+    prev_bal = summary_block.find_first(class_name="prev-bal")
+    if prev_bal:
+        bt = prev_bal.find_first(class_name="bill-text")
+        if bt:
+            lp_text = bt.get_text()
+            last_payment_amount = _parse_money(lp_text)
+            date_m = re.search(r"\(([^)]+)\)", lp_text)
+            if date_m:
+                last_payment_date = _parse_date(date_m.group(1))
 
-        # Latest bill detail link: /account/{accountId}/bill/{billId}
-        for link in summary_block.find_all("a"):
-            href = link.attrs.get("href", "")
-            m = re.search(r"/account/(\d{8,14})/bill/([^/?#]+)", href)
-            if m:
-                if not account_id:
-                    account_id = m.group(1)
-                latest_bill_id = m.group(2)
-                break
-            pdf_m = re.search(r"/download-bill-pdf/([^/?#]+)/(\d{8,14})", href)
-            if pdf_m and not latest_bill_id:
-                latest_bill_id = pdf_m.group(1)
-                if not account_id:
-                    account_id = pdf_m.group(2)
+    # Latest bill detail link: /account/{accountId}/bill/{billId}
+    for link in summary_block.find_all("a"):
+        href = link.attrs.get("href", "")
+        m = re.search(r"/account/(\d{8,14})/bill/([^/?#]+)", href)
+        if m:
+            if not account_id:
+                account_id = m.group(1)
+            latest_bill_id = m.group(2)
+            break
+        pdf_m = re.search(r"/download-bill-pdf/([^/?#]+)/(\d{8,14})", href)
+        if pdf_m and not latest_bill_id:
+            latest_bill_id = pdf_m.group(1)
+            if not account_id:
+                account_id = pdf_m.group(2)
 
     if not account_id:
         options = parse_account_options(html)
