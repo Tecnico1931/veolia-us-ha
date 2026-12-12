@@ -10,7 +10,7 @@
       },
       "cookies": {
         "title": "Browser Session Cookies",
-        "description": "Sign in to https://mywater.veolia.us in your browser (completing Cloudflare and Email/SMS OTP). Open DevTools -> Network, right-click any mywater.veolia.us request -> Copy as cURL (or copy the Cookie header), and paste it below.",
+        "description": "Sign in to {portal_url} in your browser (completing Cloudflare and Email/SMS OTP). Open DevTools -> Network, right-click any portal request -> Copy as cURL (or copy the Cookie header), and paste it below.",
         "data": {
           "cookies": "Cookie header or 'Copy as cURL' command",
           "user_agent": "User-Agent override (optional, auto-detected from cURL)",

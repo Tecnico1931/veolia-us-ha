@@ -21,6 +21,7 @@ from .client import (
 from .const import (
     AUTH_METHOD_COOKIES,
     AUTH_METHOD_CREDENTIALS,
+    BASE_URL,
     CONF_ACCOUNT_ID,
     CONF_ACCOUNT_LABEL,
     CONF_AUTH_METHOD,
@@ -174,6 +175,7 @@ class VeoliaUSConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="cookies",
             data_schema=vol.Schema(fields),
+            description_placeholders={"portal_url": BASE_URL},
             errors=errors,
         )
 
