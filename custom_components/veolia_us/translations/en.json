@@ -79,6 +79,7 @@
         "data": {
           "unit": "Preferred volume unit",
           "scan_interval_hours": "Polling interval (hours)",
+          "keepalive_minutes": "Session keep-alive ping interval (minutes, 0 = off)",
           "backfill_days": "Full backfill window (days)",
           "import_cost_stats": "Also import estimated hourly water cost statistics (USD)"
         }

@@ -28,17 +28,20 @@ from .const import (
     CONF_BACKFILL_DAYS,
     CONF_COOKIES,
     CONF_IMPORT_COST_STATS,
+    CONF_KEEPALIVE_MINUTES,
     CONF_PASSWORD,
     CONF_SCAN_INTERVAL_HOURS,
     CONF_UNIT,
     CONF_USER_AGENT,
     CONF_USERNAME,
     DEFAULT_BACKFILL_DAYS,
+    DEFAULT_KEEPALIVE_MINUTES,
     DEFAULT_SCAN_INTERVAL_HOURS,
     DEFAULT_UNIT,
     DEFAULT_USER_AGENT,
     DOMAIN,
     MAX_BACKFILL_DAYS,
+    MAX_KEEPALIVE_MINUTES,
     UNIT_CCF,
     UNIT_GAL,
 )
@@ -516,6 +519,12 @@ class VeoliaUSOptionsFlow(config_entries.OptionsFlow):
                 self.config_entry.data.get(CONF_SCAN_INTERVAL_HOURS, DEFAULT_SCAN_INTERVAL_HOURS),
             )
         )
+        current_keepalive = int(
+            self.config_entry.options.get(
+                CONF_KEEPALIVE_MINUTES,
+                self.config_entry.data.get(CONF_KEEPALIVE_MINUTES, DEFAULT_KEEPALIVE_MINUTES),
+            )
+        )
         current_backfill = int(
             self.config_entry.options.get(
                 CONF_BACKFILL_DAYS,
@@ -542,6 +551,9 @@ class VeoliaUSOptionsFlow(config_entries.OptionsFlow):
                 ),
                 vol.Required(CONF_SCAN_INTERVAL_HOURS, default=current_interval): vol.All(
                     vol.Coerce(int), vol.Range(min=1, max=24)
+                ),
+                vol.Required(CONF_KEEPALIVE_MINUTES, default=current_keepalive): vol.All(
+                    vol.Coerce(int), vol.Range(min=0, max=MAX_KEEPALIVE_MINUTES)
                 ),
                 vol.Required(CONF_BACKFILL_DAYS, default=current_backfill): vol.All(
                     vol.Coerce(int), vol.Range(min=7, max=MAX_BACKFILL_DAYS)

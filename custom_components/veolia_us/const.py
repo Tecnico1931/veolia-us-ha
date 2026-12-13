@@ -13,6 +13,7 @@ ACCOUNT_SUMMARY_BY_ID_URL = f"{BASE_URL}/account-summary/{{account_id}}"
 WATER_USAGE_URL = f"{BASE_URL}/water-usage/{{account_id}}"
 BILL_DETAIL_URL = f"{BASE_URL}/account/{{account_id}}/bill/{{bill_id}}"
 UNREAD_MESSAGES_URL = f"{BASE_URL}/message-center/unread-count"
+SESSION_TOKEN_URL = f"{BASE_URL}/session/token"
 CSV_USAGE_URL = (
     f"{BASE_URL}/cp-vna-suez-water-usage/csv/"
     "{account_id}/{start}/{end}/{period}/{unit}"
@@ -39,6 +40,7 @@ CONF_ACCOUNT_LABEL = "account_label"
 CONF_UNIT = "unit"
 CONF_BACKFILL_DAYS = "backfill_days"
 CONF_SCAN_INTERVAL_HOURS = "scan_interval_hours"
+CONF_KEEPALIVE_MINUTES = "keepalive_minutes"
 CONF_IMPORT_COST_STATS = "import_cost_stats"
 
 # Unit choices
@@ -53,6 +55,8 @@ HOURLY_CHUNK_DAYS = 89  # Inclusive end-date means 89 days delta = 90 calendar d
 ROLLING_REWRITE_HOURS = 72  # Re-fetch last 72h to finalize PARTIAL / lagged AMI rows
 DEFAULT_SCAN_INTERVAL_HOURS = 6
 DEFAULT_SCAN_INTERVAL = timedelta(hours=DEFAULT_SCAN_INTERVAL_HOURS)
+DEFAULT_KEEPALIVE_MINUTES = 15
+MAX_KEEPALIVE_MINUTES = 120
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "

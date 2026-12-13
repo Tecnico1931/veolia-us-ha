@@ -336,7 +336,13 @@ def parse_cookie_input(raw_input: str) -> tuple[dict[str, str], str | None]:
             idx += 1
 
         cookie_str = "; ".join(p.strip().strip(";") for p in cookie_parts if p.strip())
-        return _split_cookie_header(cookie_str), user_agent
+        if cookie_str:
+            return _split_cookie_header(cookie_str), user_agent
+        # Fallback if user prefixed a bare cookie string with "curl "
+        bare = re.sub(r"^curl(\.exe)?\s+", "", text, flags=re.IGNORECASE).strip()
+        if "=" in bare and not bare.startswith(("http://", "https://", "-")):
+            return _split_cookie_header(bare), user_agent
+        return {}, user_agent
 
     # 3. Header line or bare cookie string (strip optional "Cookie:" prefix)
     if text.lower().startswith("cookie:"):

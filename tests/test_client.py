@@ -217,6 +217,30 @@ class TestVeoliaUSClient(unittest.TestCase):
         with self.assertRaises(VeoliaAuthError):
             asyncio.run(client.async_validate_session())
 
+    def test_keepalive_succeeds_and_detects_expiry(self) -> None:
+        ok_session = _FakeSession(
+            [
+                _FakeResponse(
+                    200,
+                    "https://mywater.veolia.us/message-center/unread-count",
+                    '{"unread_count": 3}',
+                    {"Content-Type": "application/json"},
+                )
+            ]
+        )
+        client_ok = VeoliaUSClient(cookies={"SSESS": "live"}, session=ok_session)  # type: ignore[arg-type]
+        self.assertTrue(asyncio.run(client_ok.async_keepalive()))
+
+        expired_session = _FakeSession(
+            [
+                _FakeResponse(200, "https://mywater.veolia.us/user/login", "<html>login</html>"),
+                _FakeResponse(200, "https://mywater.veolia.us/user/login", "<html>login</html>"),
+            ]
+        )
+        client_exp = VeoliaUSClient(cookies={"SSESS": "old"}, session=expired_session)  # type: ignore[arg-type]
+        with self.assertRaises(VeoliaAuthError):
+            asyncio.run(client_exp.async_keepalive())
+
 
 if __name__ == "__main__":
     unittest.main()

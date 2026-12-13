@@ -22,6 +22,7 @@ from .const import (
     DEFAULT_USER_AGENT,
     HOURLY_CHUNK_DAYS,
     LOGIN_URL,
+    SESSION_TOKEN_URL,
     UNIT_GAL,
     UNREAD_MESSAGES_URL,
 )
@@ -396,6 +397,43 @@ class VeoliaUSClient:
             return int(count) if count is not None else None
         except (json.JSONDecodeError, ValueError, TypeError):
             return None
+
+    async def async_keepalive(self) -> bool:
+        """Ping a lightweight authenticated endpoint to keep the Drupal session sliding window alive."""
+        status, final_url, text, _ = await self._request_text(
+            "GET",
+            UNREAD_MESSAGES_URL,
+            headers={
+                "Accept": "application/json",
+                "X-Requested-With": "XMLHttpRequest",
+                "Referer": ACCOUNT_SUMMARY_URL,
+            },
+            allow_relogin=False,
+        )
+        if status == 200 and "/user/login" not in final_url.lower():
+            try:
+                payload = json.loads(text)
+                if isinstance(payload, dict) and "unread_count" in payload:
+                    return True
+            except json.JSONDecodeError:
+                pass
+
+        # Fallback lightweight CSRF token touch if unread-count wasn't JSON
+        status2, final_url2, text2, _ = await self._request_text(
+            "GET",
+            SESSION_TOKEN_URL,
+            headers={"Accept": "text/plain,*/*;q=0.8", "Referer": ACCOUNT_SUMMARY_URL},
+            allow_relogin=False,
+        )
+        if (
+            status2 == 200
+            and "/user/login" not in final_url2.lower()
+            and 20 <= len(text2.strip()) <= 128
+            and "<html" not in text2.lower()
+        ):
+            return True
+
+        raise VeoliaAuthError("Veolia portal session expired during keep-alive check.")
 
     async def async_fetch_hourly_usage(
         self,

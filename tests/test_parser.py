@@ -94,6 +94,10 @@ class TestParsers(unittest.TestCase):
         cookies3, _ = parse_cookie_input('{"SSESS1234": "val1"}')
         self.assertEqual(cookies3, {"SSESS1234": "val1"})
 
+        # 4. Bare cookie string prefixed with "curl "
+        cookies4, _ = parse_cookie_input("curl _cfuvid=tok1; SSESS1234=val2")
+        self.assertEqual(cookies4, {"_cfuvid": "tok1", "SSESS1234": "val2"})
+
     def test_cloudflare_and_login_and_otp_detection(self) -> None:
         cf_html = "<html><head><title>Just a moment...</title></head><body>Performing security verification /cdn-cgi/challenge-platform/</body></html>"
         self.assertTrue(is_cloudflare_challenge(cf_html, status_code=403))

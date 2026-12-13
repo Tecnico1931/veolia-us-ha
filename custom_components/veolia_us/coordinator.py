@@ -6,8 +6,9 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .client import (
@@ -24,12 +25,14 @@ from .const import (
     CONF_BACKFILL_DAYS,
     CONF_COOKIES,
     CONF_IMPORT_COST_STATS,
+    CONF_KEEPALIVE_MINUTES,
     CONF_PASSWORD,
     CONF_SCAN_INTERVAL_HOURS,
     CONF_UNIT,
     CONF_USER_AGENT,
     CONF_USERNAME,
     DEFAULT_BACKFILL_DAYS,
+    DEFAULT_KEEPALIVE_MINUTES,
     DEFAULT_SCAN_INTERVAL_HOURS,
     DEFAULT_UNIT,
     DOMAIN,
@@ -52,6 +55,7 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
         self.account_label: str | None = entry.data.get(CONF_ACCOUNT_LABEL)
         self._backfill_completed = False
         self._force_backfill = False
+        self._unsub_keepalive: CALLBACK_TYPE | None = None
 
         scan_hours = int(
             entry.options.get(
@@ -96,13 +100,61 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
             )
         )
 
+    @property
+    def keepalive_minutes(self) -> int:
+        return int(
+            self.entry.options.get(
+                CONF_KEEPALIVE_MINUTES,
+                self.entry.data.get(CONF_KEEPALIVE_MINUTES, DEFAULT_KEEPALIVE_MINUTES),
+            )
+        )
+
+    def start_keepalive(self) -> None:
+        """Schedule periodic lightweight session keep-alive pings."""
+        self.stop_keepalive()
+        minutes = self.keepalive_minutes
+        if minutes <= 0:
+            return
+        self._unsub_keepalive = async_track_time_interval(
+            self.hass,
+            self._async_keepalive_tick,
+            timedelta(minutes=minutes),
+        )
+        _LOGGER.debug(
+            "Started Veolia US session keep-alive every %d minutes for account %s",
+            minutes,
+            self.account_id[-4:],
+        )
+
+    def stop_keepalive(self) -> None:
+        """Cancel periodic session keep-alive pings."""
+        if self._unsub_keepalive is not None:
+            self._unsub_keepalive()
+            self._unsub_keepalive = None
+
+    async def _async_keepalive_tick(self, _now: datetime) -> None:
+        """Touch lightweight portal endpoint and persist rotated cookies."""
+        try:
+            await self.client.async_keepalive()
+            self._persist_updated_cookies()
+            _LOGGER.debug("Veolia US session keep-alive succeeded for %s", self.account_id[-4:])
+        except (VeoliaAuthError, VeoliaCloudflareError) as err:
+            _LOGGER.warning(
+                "Veolia US session keep-alive detected expired session (%s); triggering refresh/reauth",
+                err,
+            )
+            await self.async_request_refresh()
+        except VeoliaError as err:
+            _LOGGER.debug("Transient keep-alive error (will retry next interval): %s", err)
+
     async def async_request_full_backfill(self) -> None:
         """Request a full historical hourly backfill on the next refresh."""
         self._force_backfill = True
         await self.async_request_refresh()
 
     async def async_shutdown(self) -> None:
-        """Close underlying HTTP client session."""
+        """Close underlying HTTP client session and cancel keep-alive."""
+        self.stop_keepalive()
         await super().async_shutdown()
         await self.client.async_close()
 
