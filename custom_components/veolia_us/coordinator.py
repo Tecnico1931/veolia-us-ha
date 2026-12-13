@@ -21,6 +21,7 @@ from .client import (
     VeoliaUSClient,
 )
 from .const import (
+    BASE_URL,
     CONF_ACCOUNT_ID,
     CONF_ACCOUNT_LABEL,
     CONF_AUTH_METHOD,
@@ -167,6 +168,7 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
                 translation_placeholders={
                     "account": self.account_id[-4:],
                     "reason": str(err),
+                    "portal_url": BASE_URL,
                 },
             )
         except Exception as issue_err:  # noqa: BLE001

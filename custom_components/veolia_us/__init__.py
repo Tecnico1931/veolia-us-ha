@@ -21,6 +21,13 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 SERVICE_UPDATE_SESSION = "update_session"
 
+try:
+    from homeassistant.helpers import config_validation as cv
+
+    CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+except ImportError:  # Standalone unit tests run without homeassistant installed
+    CONFIG_SCHEMA = None
+
 
 def normalize_service_cookies(
     raw_cookies: dict[str, Any] | str,
