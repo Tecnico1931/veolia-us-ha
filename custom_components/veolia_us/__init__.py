@@ -137,7 +137,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload integration when options change."""
+    """Reload integration ONLY when user options changed (not on internal cookie rotation)."""
+    coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if coordinator is not None and dict(entry.options) == coordinator.last_options:
+        _LOGGER.debug(
+            "Skipping reload for %s (entry.data cookie persistence only; options unchanged)",
+            entry.entry_id,
+        )
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 

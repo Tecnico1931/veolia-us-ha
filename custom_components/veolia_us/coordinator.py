@@ -51,6 +51,7 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.entry = entry
+        self.last_options: dict[str, object] = dict(entry.options)
         self.account_id: str = entry.data[CONF_ACCOUNT_ID]
         self.account_label: str | None = entry.data.get(CONF_ACCOUNT_LABEL)
         self._backfill_completed = False

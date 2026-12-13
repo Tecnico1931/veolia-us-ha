@@ -486,7 +486,13 @@ class VeoliaUSClient:
 
             content_type = headers.get("Content-Type", "").lower()
             if "html" in content_type and "meter," not in text[:120].lower():
-                raise VeoliaAuthError("Portal returned HTML instead of CSV; session may have expired.")
+                if self._is_login_redirect(final_url, status, text):
+                    raise VeoliaAuthError(
+                        "Portal redirected CSV request to login; session has expired."
+                    )
+                raise VeoliaConnectionError(
+                    "Portal temporarily returned HTML instead of hourly CSV (likely transient backend/rate-limit error); will retry."
+                )
 
             for pt in parse_hourly_csv(text, tz):
                 key = (pt.meter_id, pt.start_utc)
@@ -530,6 +536,12 @@ class VeoliaUSClient:
 
         content_type = headers.get("Content-Type", "").lower()
         if "html" in content_type and "meter," not in text[:120].lower():
-            raise VeoliaAuthError("Portal returned HTML instead of CSV; session may have expired.")
+            if self._is_login_redirect(final_url, status, text):
+                raise VeoliaAuthError(
+                    "Portal redirected daily CSV request to login; session has expired."
+                )
+            raise VeoliaConnectionError(
+                "Portal temporarily returned HTML instead of daily CSV (likely transient backend/rate-limit error); will retry."
+            )
 
         return parse_daily_csv(text)

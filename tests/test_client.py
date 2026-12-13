@@ -38,6 +38,7 @@ if "yarl" not in sys.modules:
 from custom_components.veolia_us.client import (  # noqa: E402
     VeoliaAuthError,
     VeoliaCloudflareError,
+    VeoliaConnectionError,
     VeoliaOtpRequiredError,
     VeoliaUSClient,
 )
@@ -246,6 +247,27 @@ class TestVeoliaUSClient(unittest.TestCase):
         client_exp = VeoliaUSClient(cookies={"SSESS": "old"}, session=expired_session)  # type: ignore[arg-type]
         with self.assertRaises(VeoliaAuthError):
             asyncio.run(client_exp.async_keepalive("1234567890"))
+
+    def test_csv_transient_html_error_does_not_trigger_reauth(self) -> None:
+        """An authenticated HTML error page on CSV should retry transiently, not force reauth."""
+        err_html = '<html><body><a href="/user/logout">Log out</a><p>Temporary error</p></body></html>'
+        session = _FakeSession(
+            [
+                _FakeResponse(
+                    200,
+                    "https://mywater.veolia.us/cp-vna-suez-water-usage/csv/1234567890/2026-12-10/2026-12-11/HOURLY/GAL",
+                    err_html,
+                    {"Content-Type": "text/html; charset=utf-8"},
+                )
+            ]
+        )
+        client = VeoliaUSClient(cookies={"SSESS": "live"}, session=session)  # type: ignore[arg-type]
+        with self.assertRaises(VeoliaConnectionError):
+            asyncio.run(
+                client.async_fetch_hourly_usage(
+                    "1234567890", date(2026, 12, 10), date(2026, 12, 11), NY_TZ
+                )
+            )
 
 
 if __name__ == "__main__":
