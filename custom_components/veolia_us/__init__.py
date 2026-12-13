@@ -122,7 +122,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     coordinator = VeoliaUSCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
-    coordinator.start_keepalive()
+    autologout_s = (
+        coordinator.data.summary.autologout_timeout_seconds
+        if coordinator.data and coordinator.data.summary
+        else None
+    )
+    coordinator.start_keepalive(autologout_s)
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))

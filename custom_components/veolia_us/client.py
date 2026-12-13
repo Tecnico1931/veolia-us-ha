@@ -16,12 +16,14 @@ from yarl import URL
 from .const import (
     ACCOUNT_SUMMARY_BY_ID_URL,
     ACCOUNT_SUMMARY_URL,
+    AUTOLOGOUT_SET_LAST_URL,
     BASE_URL,
     BILL_DETAIL_URL,
     CSV_USAGE_URL,
     DEFAULT_USER_AGENT,
     HOURLY_CHUNK_DAYS,
     LOGIN_URL,
+    MY_PROFILE_URL,
     SESSION_TOKEN_URL,
     UNIT_GAL,
     UNREAD_MESSAGES_URL,
@@ -398,39 +400,52 @@ class VeoliaUSClient:
         except (json.JSONDecodeError, ValueError, TypeError):
             return None
 
-    async def async_keepalive(self) -> bool:
-        """Ping a lightweight authenticated endpoint to keep the Drupal session sliding window alive."""
-        status, final_url, text, _ = await self._request_text(
-            "GET",
-            UNREAD_MESSAGES_URL,
-            headers={
-                "Accept": "application/json",
-                "X-Requested-With": "XMLHttpRequest",
-                "Referer": ACCOUNT_SUMMARY_URL,
-            },
-            allow_relogin=False,
-        )
-        if status == 200 and "/user/login" not in final_url.lower():
-            try:
-                payload = json.loads(text)
-                if isinstance(payload, dict) and "unread_count" in payload:
-                    return True
-            except json.JSONDecodeError:
-                pass
+    async def async_keepalive(self, account_id: str | None = None) -> bool:
+        """Keep both Drupal's session and drupal/autologout idle timer alive.
 
-        # Fallback lightweight CSRF token touch if unread-count wasn't JSON
-        status2, final_url2, text2, _ = await self._request_text(
+        mywater.veolia.us uses the Drupal `autologout` module, which ignores background
+        XHR badge pollers like /message-center/unread-count. We explicitly touch
+        /autologout_ajax_set_last (Drupal autologout's timer reset endpoint) and fetch
+        a lightweight non-AJAX authenticated page (/user-myprofile) to refresh both
+        $_SESSION['autologout_last'] and Drupal's session timestamp, then verify the
+        response is genuinely authenticated.
+        """
+        # 1. Reset drupal/autologout server-side last-activity timestamp if endpoint exists
+        try:
+            await self._request_text(
+                "GET",
+                AUTOLOGOUT_SET_LAST_URL,
+                headers={"Accept": "application/json,*/*;q=0.8", "Referer": ACCOUNT_SUMMARY_URL},
+                allow_relogin=False,
+            )
+        except VeoliaError:
+            # Non-fatal if path differs; the full page request below also resets session/autologout
+            pass
+
+        # 2. Fetch lightweight non-AJAX authenticated page (no X-Requested-With header)
+        check_url = MY_PROFILE_URL
+        status, final_url, html, _ = await self._request_text(
             "GET",
-            SESSION_TOKEN_URL,
-            headers={"Accept": "text/plain,*/*;q=0.8", "Referer": ACCOUNT_SUMMARY_URL},
+            check_url,
+            headers={"Referer": ACCOUNT_SUMMARY_URL},
             allow_relogin=False,
         )
-        if (
-            status2 == 200
-            and "/user/login" not in final_url2.lower()
-            and 20 <= len(text2.strip()) <= 128
-            and "<html" not in text2.lower()
-        ):
+        if status == 200 and is_authenticated_page(html, final_url):
+            return True
+
+        # Fallback check against /account-summary/{account_id} if /user-myprofile layout differs
+        fallback_url = (
+            ACCOUNT_SUMMARY_BY_ID_URL.format(account_id=account_id)
+            if account_id
+            else ACCOUNT_SUMMARY_URL
+        )
+        status2, final_url2, html2, _ = await self._request_text(
+            "GET",
+            fallback_url,
+            headers={"Referer": ACCOUNT_SUMMARY_URL},
+            allow_relogin=False,
+        )
+        if status2 == 200 and is_authenticated_page(html2, final_url2):
             return True
 
         raise VeoliaAuthError("Veolia portal session expired during keep-alive check.")

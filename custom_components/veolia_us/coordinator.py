@@ -56,6 +56,7 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
         self._backfill_completed = False
         self._force_backfill = False
         self._unsub_keepalive: CALLBACK_TYPE | None = None
+        self._effective_keepalive_seconds: int | None = None
 
         scan_hours = int(
             entry.options.get(
@@ -109,20 +110,36 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
             )
         )
 
-    def start_keepalive(self) -> None:
-        """Schedule periodic lightweight session keep-alive pings."""
-        self.stop_keepalive()
+    def start_keepalive(self, autologout_timeout_seconds: int | None = None) -> None:
+        """Schedule periodic session + drupal/autologout keep-alive pings."""
         minutes = self.keepalive_minutes
         if minutes <= 0:
+            self.stop_keepalive()
             return
+
+        target_seconds = minutes * 60
+        if autologout_timeout_seconds and autologout_timeout_seconds > 60:
+            # Stay well inside Drupal autologout's server-configured timeout (<= 45%)
+            adaptive = max(120, int(autologout_timeout_seconds * 0.45))
+            target_seconds = min(target_seconds, adaptive)
+
+        if (
+            self._unsub_keepalive is not None
+            and self._effective_keepalive_seconds == target_seconds
+        ):
+            return
+
+        self.stop_keepalive()
+        self._effective_keepalive_seconds = target_seconds
         self._unsub_keepalive = async_track_time_interval(
             self.hass,
             self._async_keepalive_tick,
-            timedelta(minutes=minutes),
+            timedelta(seconds=target_seconds),
         )
-        _LOGGER.debug(
-            "Started Veolia US session keep-alive every %d minutes for account %s",
-            minutes,
+        _LOGGER.info(
+            "Veolia US session keep-alive scheduled every %ds (portal autologout=%s) for account %s",
+            target_seconds,
+            f"{autologout_timeout_seconds}s" if autologout_timeout_seconds else "unknown",
             self.account_id[-4:],
         )
 
@@ -131,11 +148,12 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
         if self._unsub_keepalive is not None:
             self._unsub_keepalive()
             self._unsub_keepalive = None
+        self._effective_keepalive_seconds = None
 
     async def _async_keepalive_tick(self, _now: datetime) -> None:
-        """Touch lightweight portal endpoint and persist rotated cookies."""
+        """Reset Drupal autologout & session timers and persist rotated cookies."""
         try:
-            await self.client.async_keepalive()
+            await self.client.async_keepalive(self.account_id)
             self._persist_updated_cookies()
             _LOGGER.debug("Veolia US session keep-alive succeeded for %s", self.account_id[-4:])
         except (VeoliaAuthError, VeoliaCloudflareError) as err:
@@ -213,6 +231,10 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
 
             # Persist any refreshed cookies from Set-Cookie responses
             self._persist_updated_cookies()
+
+            # Adapt keep-alive cadence to server-reported Drupal autologout timeout if present
+            if summary.autologout_timeout_seconds and self._unsub_keepalive is not None:
+                self.start_keepalive(summary.autologout_timeout_seconds)
 
         except (VeoliaAuthError, VeoliaCloudflareError) as err:
             raise ConfigEntryAuthFailed(str(err)) from err

@@ -68,6 +68,7 @@ async def async_get_config_entry_diagnostics(
             "fetched_at_utc": (
                 data.fetched_at_utc.isoformat() if data.fetched_at_utc else None
             ),
+            "autologout_timeout_seconds": data.summary.autologout_timeout_seconds,
             "cookie_names": sorted(coordinator.client.export_cookies().keys()),
         }
 

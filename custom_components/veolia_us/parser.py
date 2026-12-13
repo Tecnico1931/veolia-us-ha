@@ -924,6 +924,19 @@ def parse_account_summary(html: str, fallback_account_id: str | None = None) -> 
 
     meter = parse_water_summary_table(doc)
 
+    # Extract Drupal autologout timeout (ms -> seconds) if exposed in drupalSettings
+    autologout_timeout_seconds: int | None = None
+    autologout_cfg = drupal_settings.get("autologout")
+    if isinstance(autologout_cfg, dict) and autologout_cfg.get("timeout") is not None:
+        try:
+            raw_timeout = float(autologout_cfg["timeout"])
+            # drupal/autologout reports timeout in milliseconds (e.g. 900000 = 15m)
+            autologout_timeout_seconds = (
+                int(raw_timeout // 1000) if raw_timeout > 10000 else int(raw_timeout)
+            )
+        except (ValueError, TypeError):
+            pass
+
     return AccountSummary(
         account_id=account_id,
         display_account_number=display_account_number,
@@ -938,6 +951,7 @@ def parse_account_summary(html: str, fallback_account_id: str | None = None) -> 
         last_payment_date=last_payment_date,
         current_bill_gallons=current_bill_gallons,
         latest_bill_id=latest_bill_id,
+        autologout_timeout_seconds=autologout_timeout_seconds,
         meter=meter,
     )
 

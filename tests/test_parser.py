@@ -245,6 +245,7 @@ class TestParsers(unittest.TestCase):
             <td td-label="Total Usage">4 CCF (2,992 gal)</td>
             <td td-label="Read Type">Actual</td>
           </tr></tbody></table>
+          <script type="application/json" data-drupal-selector="drupal-settings-json">{{"autologout": {{"timeout": 900000}}}}</script>
           <script type="application/vnd.drupal-ajax" data-big-pipe-replacement-for-placeholder-with-id="callback=summary">{bigpipe_cmds_1}</script>
           <script type="application/vnd.drupal-ajax" data-big-pipe-replacement-for-placeholder-with-id="callback=usage">{bigpipe_cmds_2}</script>
         </body></html>"""
@@ -258,6 +259,7 @@ class TestParsers(unittest.TestCase):
         self.assertEqual(summary.last_payment_date, date(2026, 11, 13))
         self.assertEqual(summary.latest_bill_id, "987654321")
         self.assertEqual(summary.current_bill_gallons, 2827.44)
+        self.assertEqual(summary.autologout_timeout_seconds, 900)
         self.assertEqual(summary.meter.current_reading, 133.0)
 
         # Also test BigPipe hydration on bill detail page

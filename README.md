@@ -71,7 +71,7 @@ Use the included **[Veolia Water US — Cookie Helper Browser Extension](browser
 *(Manual DevTools fallback: sign into `mywater.veolia.us`, open DevTools → Network → reload `/account-summary` → right-click `account-summary` → **Copy as cURL** → paste into Home Assistant.)*
 
 #### Session Keep-Alive & Updating Cookies via `curl`
-- **Automatic Session Keep-Alive (`v0.3.0+`):** By default, the integration pings Veolia's lightweight `/message-center/unread-count` endpoint every **15 minutes** (configurable under **Configure → Session keep-alive ping interval**, `0` to disable) and saves any rotated `Set-Cookie` headers so Drupal's idle timeout doesn't expire between 6-hour data polls.
+- **Automatic Session Keep-Alive (`v0.3.1+`):** By default, the integration resets Drupal's `autologout` timer (`/autologout_ajax_set_last`) and fetches a lightweight authenticated page (`/user-myprofile`) every **5 minutes** (and auto-adapts to the portal's `drupalSettings.autologout.timeout`, configurable under **Configure → Session keep-alive ping interval**, `0` to disable), persisting any rotated `Set-Cookie` headers.
 - **Push fresh cookies from any terminal / script via `curl`:**
   ```bash
   curl -X POST "https://<YOUR_HA_URL>/api/services/veolia_us/update_session" \

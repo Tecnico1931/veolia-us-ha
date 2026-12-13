@@ -222,24 +222,30 @@ class TestVeoliaUSClient(unittest.TestCase):
             [
                 _FakeResponse(
                     200,
-                    "https://mywater.veolia.us/message-center/unread-count",
-                    '{"unread_count": 3}',
+                    "https://mywater.veolia.us/autologout_ajax_set_last",
+                    '{"time": 900}',
                     {"Content-Type": "application/json"},
-                )
+                ),
+                _FakeResponse(
+                    200,
+                    "https://mywater.veolia.us/user-myprofile",
+                    '<html><body><a href="/user/logout?token=abc">Log out</a></body></html>',
+                ),
             ]
         )
         client_ok = VeoliaUSClient(cookies={"SSESS": "live"}, session=ok_session)  # type: ignore[arg-type]
-        self.assertTrue(asyncio.run(client_ok.async_keepalive()))
+        self.assertTrue(asyncio.run(client_ok.async_keepalive("1234567890")))
 
         expired_session = _FakeSession(
             [
+                _FakeResponse(200, "https://mywater.veolia.us/user/login", "<html>login</html>"),
                 _FakeResponse(200, "https://mywater.veolia.us/user/login", "<html>login</html>"),
                 _FakeResponse(200, "https://mywater.veolia.us/user/login", "<html>login</html>"),
             ]
         )
         client_exp = VeoliaUSClient(cookies={"SSESS": "old"}, session=expired_session)  # type: ignore[arg-type]
         with self.assertRaises(VeoliaAuthError):
-            asyncio.run(client_exp.async_keepalive())
+            asyncio.run(client_exp.async_keepalive("1234567890"))
 
 
 if __name__ == "__main__":

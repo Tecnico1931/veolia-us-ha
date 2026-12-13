@@ -82,6 +82,7 @@ class AccountSummary:
     last_payment_date: date | None = None
     current_bill_gallons: float | None = None
     latest_bill_id: str | None = None
+    autologout_timeout_seconds: int | None = None
     meter: MeterSummary = field(default_factory=MeterSummary)
 
 

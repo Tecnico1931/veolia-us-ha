@@ -14,6 +14,8 @@ WATER_USAGE_URL = f"{BASE_URL}/water-usage/{{account_id}}"
 BILL_DETAIL_URL = f"{BASE_URL}/account/{{account_id}}/bill/{{bill_id}}"
 UNREAD_MESSAGES_URL = f"{BASE_URL}/message-center/unread-count"
 SESSION_TOKEN_URL = f"{BASE_URL}/session/token"
+AUTOLOGOUT_SET_LAST_URL = f"{BASE_URL}/autologout_ajax_set_last"
+MY_PROFILE_URL = f"{BASE_URL}/user-myprofile"
 CSV_USAGE_URL = (
     f"{BASE_URL}/cp-vna-suez-water-usage/csv/"
     "{account_id}/{start}/{end}/{period}/{unit}"
@@ -55,7 +57,7 @@ HOURLY_CHUNK_DAYS = 89  # Inclusive end-date means 89 days delta = 90 calendar d
 ROLLING_REWRITE_HOURS = 72  # Re-fetch last 72h to finalize PARTIAL / lagged AMI rows
 DEFAULT_SCAN_INTERVAL_HOURS = 6
 DEFAULT_SCAN_INTERVAL = timedelta(hours=DEFAULT_SCAN_INTERVAL_HOURS)
-DEFAULT_KEEPALIVE_MINUTES = 15
+DEFAULT_KEEPALIVE_MINUTES = 5
 MAX_KEEPALIVE_MINUTES = 120
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
