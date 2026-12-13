@@ -109,31 +109,31 @@ async def _async_get_anchor_sum(
     from homeassistant.components.recorder import get_instance
     from homeassistant.components.recorder.statistics import statistics_during_period
 
-    lookback_start = before_utc - timedelta(days=365)
-    result = await get_instance(hass).async_add_executor_job(
-        statistics_during_period,
-        hass,
-        lookback_start,
-        before_utc,
-        {statistic_id},
-        "hour",
-        None,
-        {"sum"},
-    )
-    series = result.get(statistic_id) if isinstance(result, dict) else None
-    if not series:
-        return 0.0
-
-    # Walk backwards to find the last point strictly prior to before_utc
+    # Query a lightweight 7-day window first; only scan 365 days if no recent row exists
     before_ts = before_utc.timestamp()
-    for row in reversed(series):
-        row_start = row.get("start")
-        row_sum = row.get("sum")
-        if row_sum is None or row_start is None:
+    for lookback_days in (7, 365):
+        lookback_start = before_utc - timedelta(days=lookback_days)
+        result = await get_instance(hass).async_add_executor_job(
+            statistics_during_period,
+            hass,
+            lookback_start,
+            before_utc,
+            {statistic_id},
+            "hour",
+            None,
+            {"sum"},
+        )
+        series = result.get(statistic_id) if isinstance(result, dict) else None
+        if not series:
             continue
-        row_ts = row_start.timestamp() if isinstance(row_start, datetime) else float(row_start)
-        if row_ts < before_ts:
-            return float(row_sum)
+        for row in reversed(series):
+            row_start = row.get("start")
+            row_sum = row.get("sum")
+            if row_sum is None or row_start is None:
+                continue
+            row_ts = row_start.timestamp() if isinstance(row_start, datetime) else float(row_start)
+            if row_ts < before_ts:
+                return float(row_sum)
     return 0.0
 
 

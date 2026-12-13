@@ -5,7 +5,7 @@ import asyncio
 import json
 import logging
 from datetime import date, timedelta, timezone
-from http.cookies import SimpleCookie
+from http.cookies import CookieError, SimpleCookie
 from typing import Any
 from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
@@ -124,10 +124,16 @@ class VeoliaUSClient:
         clear_fn = getattr(self._session.cookie_jar, "clear", None)
         if callable(clear_fn):
             clear_fn()
+        cf_zone_cookies = {"cf_clearance", "__cf_bm", "_cfuvid"}
         simple: SimpleCookie[str] = SimpleCookie()
         for name, val in cookies.items():
-            simple[name] = val
-            simple[name]["domain"] = "mywater.veolia.us"
+            try:
+                simple[name] = val
+            except CookieError:
+                _LOGGER.debug("Skipping reserved/invalid cookie name: %s", name)
+                continue
+            if name in cf_zone_cookies:
+                simple[name]["domain"] = ".veolia.us"
             simple[name]["path"] = "/"
         self._session.cookie_jar.update_cookies(simple, response_url=self._base_url)
 
@@ -188,8 +194,8 @@ class VeoliaUSClient:
                 "Please sign in using your browser and configure the Browser Session Cookies method."
             )
 
-        if status >= 500:
-            raise VeoliaConnectionError(f"Veolia portal server error (HTTP {status})")
+        if status in (408, 429) or status >= 500:
+            raise VeoliaConnectionError(f"Veolia portal transient error (HTTP {status})")
 
         # Detect redirected/expired session when accessing authenticated endpoints
         if allow_relogin and self._is_login_redirect(final_url, status, text):

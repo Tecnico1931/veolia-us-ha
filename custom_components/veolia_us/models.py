@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 
 @dataclass(frozen=True)
@@ -211,9 +211,12 @@ class VeoliaData:
             if not isinstance(val, str) or not val:
                 return None
             try:
-                return datetime.fromisoformat(val)
+                parsed = datetime.fromisoformat(val)
             except ValueError:
                 return None
+            if parsed.tzinfo is None:
+                return parsed.replace(tzinfo=timezone.utc)
+            return parsed
 
         m_raw = s_raw.get("meter") if isinstance(s_raw.get("meter"), dict) else {}
         meter = MeterSummary(

@@ -68,6 +68,7 @@
     "abort": {
       "already_configured": "This Veolia Water account is already configured.",
       "reauth_successful": "Successfully reauthenticated with Veolia Water US.",
+      "reconfigure_successful": "Successfully updated Veolia Water US session.",
       "unknown": "Setup aborted due to an unexpected error."
     }
   },

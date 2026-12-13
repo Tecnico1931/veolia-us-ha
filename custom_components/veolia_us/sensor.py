@@ -53,7 +53,7 @@ SENSORS: tuple[VeoliaUSSensorDescription, ...] = (
         key="current_bill_usage",
         translation_key="current_bill_usage",
         device_class=SensorDeviceClass.WATER,
-        state_class=SensorStateClass.TOTAL,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         uses_volume_unit=True,
         value_fn=lambda data, unit: gallons_to_configured_unit(
             data.summary.current_bill_gallons, unit
@@ -67,7 +67,6 @@ SENSORS: tuple[VeoliaUSSensorDescription, ...] = (
         key="yesterday_usage",
         translation_key="yesterday_usage",
         device_class=SensorDeviceClass.WATER,
-        state_class=SensorStateClass.TOTAL,
         uses_volume_unit=True,
         value_fn=lambda data, unit: gallons_to_configured_unit(
             data.yesterday_gallons, unit
@@ -111,7 +110,6 @@ SENSORS: tuple[VeoliaUSSensorDescription, ...] = (
         key="last_billed_usage",
         translation_key="last_billed_usage",
         device_class=SensorDeviceClass.WATER,
-        state_class=SensorStateClass.TOTAL,
         uses_volume_unit=True,
         value_fn=lambda data, unit: (
             data.summary.meter.total_usage_ccf
@@ -315,6 +313,10 @@ class VeoliaUSSessionStatusSensor(CoordinatorEntity[VeoliaUSCoordinator], Sensor
             entry_type=DeviceEntryType.SERVICE,
             configuration_url=f"{BASE_URL}/account-summary/{coordinator.account_id}",
         )
+
+    @property
+    def available(self) -> bool:
+        return True
 
     @property
     def icon(self) -> str:

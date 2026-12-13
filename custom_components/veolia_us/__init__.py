@@ -89,13 +89,14 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
                 new_data[CONF_USER_AGENT] = ua
             hass.config_entries.async_update_entry(entry, data=new_data)
 
+            if entry.disabled_by is not None:
+                continue
+
             coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
             if coordinator is not None:
-                coordinator.client.load_cookies(cookies)
-                if ua:
-                    coordinator.client._user_agent = ua  # noqa: SLF001
-                if should_refresh:
-                    await coordinator.async_request_refresh()
+                await coordinator.async_apply_session_cookies(
+                    cookies, ua, refresh=should_refresh
+                )
             elif should_refresh:
                 # Entry was unloaded or awaiting reauth — reload to recover automatically
                 await hass.config_entries.async_reload(entry.entry_id)
@@ -122,8 +123,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await async_setup(hass, {})
 
     coordinator = VeoliaUSCoordinator(hass, entry)
-    await coordinator.async_load_cached_data()
-    await coordinator.async_config_entry_first_refresh()
+    try:
+        await coordinator.async_load_cached_data()
+        await coordinator.async_config_entry_first_refresh()
+    except Exception:
+        await coordinator.async_shutdown()
+        raise
     if coordinator.session_status == SESSION_CONNECTED:
         autologout_s = (
             coordinator.data.summary.autologout_timeout_seconds
@@ -158,3 +163,22 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if coordinator is not None:
         await coordinator.async_shutdown()
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Clean up cached snapshot storage and repair issues when entry is removed."""
+    from homeassistant.helpers import issue_registry as ir
+    from homeassistant.helpers.storage import Store
+
+    account_id = entry.data.get(CONF_ACCOUNT_ID)
+    if not account_id:
+        return
+    try:
+        store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{account_id}")
+        await store.async_remove()
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Could not remove Veolia storage for %s: %s", account_id, err)
+    try:
+        ir.async_delete_issue(hass, DOMAIN, f"session_expired_{account_id}")
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Could not delete Veolia repair issue for %s: %s", account_id, err)

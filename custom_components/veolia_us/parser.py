@@ -350,6 +350,11 @@ def parse_cookie_input(raw_input: str) -> tuple[dict[str, str], str | None]:
     return _split_cookie_header(text), user_agent
 
 
+_RESERVED_COOKIE_ATTRS = frozenset(
+    {"path", "domain", "expires", "max-age", "samesite", "priority", "secure", "httponly"}
+)
+
+
 def _split_cookie_header(cookie_header: str) -> dict[str, str]:
     cookies: dict[str, str] = {}
     for pair in cookie_header.split(";"):
@@ -358,7 +363,7 @@ def _split_cookie_header(cookie_header: str) -> dict[str, str]:
             continue
         name, value = pair.split("=", 1)
         name = name.strip()
-        if name:
+        if name and name.lower() not in _RESERVED_COOKIE_ATTRS:
             cookies[name] = value.strip()
     return cookies
 

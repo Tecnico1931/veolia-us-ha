@@ -68,6 +68,7 @@ class VeoliaUSConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._account_options: list[AccountOption] = []
         self._summary: AccountSummary | None = None
         self._reauth_entry: config_entries.ConfigEntry | None = None
+        self._is_reconfigure: bool = False
 
     async def _async_close_client(self) -> None:
         if self._client is not None:
@@ -427,16 +428,29 @@ class VeoliaUSConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_create_entry(title=title, data=data)
 
     # ------------------------------------------------------------------
-    # Native Home Assistant Reauthentication Flow
+    # Native Home Assistant Reauthentication & Reconfigure Flows
     # ------------------------------------------------------------------
 
     async def async_step_reauth(
         self, entry_data: dict[str, Any]
     ) -> FlowResult:
         """Start reauthentication when session cookies expire or OTP is required."""
+        self._is_reconfigure = False
         self._reauth_entry = self.hass.config_entries.async_get_entry(
             self.context["entry_id"]
         )
+        self._auth_method = entry_data.get(CONF_AUTH_METHOD, AUTH_METHOD_COOKIES)
+        self._user_agent = entry_data.get(CONF_USER_AGENT, DEFAULT_USER_AGENT)
+        self._username = entry_data.get(CONF_USERNAME)
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Allow refreshing session cookies or credentials anytime from the UI Reconfigure menu."""
+        self._is_reconfigure = True
+        self._reauth_entry = self._get_reconfigure_entry()
+        entry_data = self._reauth_entry.data
         self._auth_method = entry_data.get(CONF_AUTH_METHOD, AUTH_METHOD_COOKIES)
         self._user_agent = entry_data.get(CONF_USER_AGENT, DEFAULT_USER_AGENT)
         self._username = entry_data.get(CONF_USERNAME)
@@ -484,13 +498,17 @@ class VeoliaUSConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         new_data[CONF_AUTH_METHOD] = self._auth_method
         new_data[CONF_COOKIES] = cookies
         new_data[CONF_USER_AGENT] = self._user_agent
-        if self._username and self._password:
+        if self._auth_method == AUTH_METHOD_CREDENTIALS and self._username and self._password:
             new_data[CONF_USERNAME] = self._username
             new_data[CONF_PASSWORD] = self._password
+        elif self._auth_method == AUTH_METHOD_COOKIES:
+            new_data.pop(CONF_USERNAME, None)
+            new_data.pop(CONF_PASSWORD, None)
 
         return self.async_update_reload_and_abort(
             self._reauth_entry,
             data=new_data,
+            reason="reconfigure_successful" if self._is_reconfigure else "reauth_successful",
         )
 
     @staticmethod

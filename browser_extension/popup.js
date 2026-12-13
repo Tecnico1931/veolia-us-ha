@@ -1,5 +1,5 @@
 const PORTAL_URL = "https://mywater.veolia.us/account-summary";
-const STORAGE_KEYS = ["haUrl", "haToken", "accountId", "autoSync", "lastSyncAt"];
+const STORAGE_KEYS = ["haUrl", "haToken", "accountId", "autoSync", "lastSyncAt", "lastSyncError"];
 
 let currentCookies = [];
 
@@ -16,13 +16,34 @@ function normalizeHaUrl(raw) {
 }
 
 function cookiesToMap(cookies) {
+  const sorted = [...cookies].sort((a, b) => {
+    const aHost = (a.domain || "").startsWith(".") ? 0 : 1;
+    const bHost = (b.domain || "").startsWith(".") ? 0 : 1;
+    if (aHost !== bHost) return aHost - bHost;
+    const aLen = (a.domain || "").length;
+    const bLen = (b.domain || "").length;
+    if (aLen !== bLen) return aLen - bLen;
+    return (a.expirationDate || 0) - (b.expirationDate || 0);
+  });
   const map = {};
-  for (const c of cookies) {
+  for (const c of sorted) {
     if (c.name && c.value) {
       map[c.name] = c.value;
     }
   }
   return map;
+}
+
+function getSessionSignature(cookieMap) {
+  let drupal = "";
+  for (const [k, v] of Object.entries(cookieMap)) {
+    if (k.startsWith("SSESS") || k.startsWith("SESS")) {
+      drupal = `${k}=${v}`;
+      break;
+    }
+  }
+  if (!drupal) return "";
+  return `${drupal}|cf=${cookieMap.cf_clearance || ""}`;
 }
 
 function cookiesToHeader(cookies) {
@@ -150,21 +171,36 @@ async function pushToHomeAssistant() {
       let detail = `HTTP ${resp.status}`;
       try {
         const body = await resp.text();
-        if (body) detail += `: ${body.slice(0, 120)}`;
+        if (body) {
+          try {
+            const parsed = JSON.parse(body);
+            if (parsed && parsed.message) {
+              detail += `: ${parsed.message}`;
+            } else {
+              detail += `: ${body.slice(0, 120)}`;
+            }
+          } catch {
+            detail += `: ${body.slice(0, 120)}`;
+          }
+        }
       } catch {
         // ignore
       }
       if (resp.status === 401) {
         detail = "401 Unauthorized — check your Long-Lived Access Token.";
-      } else if (resp.status === 404 || resp.status === 400) {
-        detail = `Service not found (${resp.status}) — make sure Veolia Water US v0.2.0+ is installed and configured in HA.`;
+      } else if (resp.status === 404) {
+        detail = "Service not found (404) — make sure Veolia Water US v0.2.0+ is installed in HA.";
       }
       setFeedback(detail, "err");
       return;
     }
 
     const nowIso = new Date().toISOString();
-    await chrome.storage.local.set({ lastSyncAt: nowIso });
+    await chrome.storage.local.set({
+      lastSyncAt: nowIso,
+      lastSessionSig: getSessionSignature(cookieMap),
+      lastSyncError: "",
+    });
     updateLastSyncText(nowIso);
     setFeedback(`Pushed ${Object.keys(cookieMap).length} cookies to Home Assistant!`, "ok");
   } catch (err) {
@@ -192,6 +228,9 @@ async function init() {
   if (stored.accountId) document.getElementById("account-id").value = stored.accountId;
   document.getElementById("auto-sync").checked = Boolean(stored.autoSync);
   updateLastSyncText(stored.lastSyncAt);
+  if (stored.lastSyncError) {
+    setFeedback(stored.lastSyncError, "err");
+  }
 
   await loadCookies();
 
@@ -217,7 +256,7 @@ async function init() {
   for (const id of ["ha-url", "ha-token", "account-id", "auto-sync"]) {
     document.getElementById(id).addEventListener("change", async () => {
       const cfg = await saveSettings();
-      if (id === "auto-sync" && cfg.autoSync && cfg.haUrl) {
+      if ((id === "auto-sync" || id === "ha-url") && cfg.autoSync && cfg.haUrl) {
         await ensureHostPermission(cfg.haUrl);
       }
     });

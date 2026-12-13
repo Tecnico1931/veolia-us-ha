@@ -263,9 +263,17 @@ class TestVeoliaUSClient(unittest.TestCase):
         client = VeoliaUSClient(cookies={"OLD_COOKIE": "1"}, session=session)  # type: ignore[arg-type]
         client.load_cookies({"OLD_COOKIE": "1"})
         self.assertIn("OLD_COOKIE", session.cookie_jar.cookies)
-        client.load_cookies({"SSESS_NEW": "2"})
+        client.load_cookies({"SSESS_NEW": "2", "path": "/"})
         self.assertNotIn("OLD_COOKIE", session.cookie_jar.cookies)
         self.assertEqual(session.cookie_jar.cookies.get("SSESS_NEW"), "2")
+
+    def test_http_429_raises_connection_error_not_auth_error(self) -> None:
+        session = _FakeSession(
+            [_FakeResponse(429, "https://mywater.veolia.us/account-summary", "Too Many Requests")]
+        )
+        client = VeoliaUSClient(cookies={"SSESS": "live"}, session=session)  # type: ignore[arg-type]
+        with self.assertRaises(VeoliaConnectionError):
+            asyncio.run(client.async_fetch_account_summary("1234567890"))
 
     def test_veolia_data_cache_round_trip(self) -> None:
         from datetime import datetime, timezone

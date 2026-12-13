@@ -32,6 +32,11 @@ class _VeoliaUSBaseButton(CoordinatorEntity[VeoliaUSCoordinator], ButtonEntity):
     _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
+    @property
+    def available(self) -> bool:
+        """Keep diagnostic refresh/backfill buttons pressable even after transient errors."""
+        return True
+
     def __init__(self, coordinator: VeoliaUSCoordinator, key: str) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.account_id}_{key}"

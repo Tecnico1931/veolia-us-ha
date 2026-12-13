@@ -1,6 +1,7 @@
 """DataUpdateCoordinator for Veolia Water US (MyWater)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -65,6 +66,8 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
         self.session_status: str = SESSION_CONNECTED
         self.last_auth_error: str | None = None
         self._cached_data: VeoliaData | None = None
+        self._client_lock = asyncio.Lock()
+        self._cookie_generation: int = 0
         self._store: Store[dict[str, object]] = Store(
             hass, 1, f"{DOMAIN}.{self.account_id}"
         )
@@ -178,6 +181,44 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
         except Exception as issue_err:  # noqa: BLE001
             _LOGGER.debug("Could not delete repair issue: %s", issue_err)
 
+    async def async_clear_storage(self) -> None:
+        """Remove persisted snapshot cache and any active repair issue on entry deletion."""
+        try:
+            await self._store.async_remove()
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Could not remove Veolia snapshot cache: %s", err)
+        try:
+            ir.async_delete_issue(self.hass, DOMAIN, self.repair_issue_id)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Could not delete repair issue: %s", err)
+
+    async def async_apply_session_cookies(
+        self,
+        cookies: dict[str, str],
+        user_agent: str | None = None,
+        *,
+        refresh: bool = True,
+    ) -> None:
+        """Atomically apply fresh browser cookies and recover session state."""
+        async with self._client_lock:
+            self._cookie_generation += 1
+            self.client.load_cookies(cookies)
+            if user_agent:
+                self.client._user_agent = user_agent  # noqa: SLF001
+
+        if refresh:
+            await self.async_refresh()
+        else:
+            # Verify or re-arm keep-alive immediately so fresh cookies don't idle-expire
+            self._mark_session_connected()
+            autologout_s = (
+                self.data.summary.autologout_timeout_seconds
+                if self.data and self.data.summary
+                else None
+            )
+            self.start_keepalive(autologout_s)
+            self.async_update_listeners()
+
     def start_keepalive(self, autologout_timeout_seconds: int | None = None) -> None:
         """Schedule periodic session + drupal/autologout keep-alive pings."""
         minutes = self.keepalive_minutes
@@ -220,22 +261,29 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
 
     async def _async_keepalive_tick(self, _now: datetime) -> None:
         """Reset Drupal autologout & session timers and persist rotated cookies."""
-        try:
-            await self.client.async_keepalive(self.account_id)
-            self._persist_updated_cookies()
-            _LOGGER.debug("Veolia US session keep-alive succeeded for %s", self.account_id[-4:])
-        except (VeoliaAuthError, VeoliaCloudflareError) as err:
-            _LOGGER.warning(
-                "Veolia US session keep-alive detected expired session for %s (%s); "
-                "pausing keep-alive and preserving cached sensor values until cookies are refreshed",
-                self.account_id[-4:],
-                err,
-            )
-            self._mark_session_expired(err)
-            if self.data is not None:
-                self.async_set_updated_data(self.data)
-        except VeoliaError as err:
-            _LOGGER.debug("Transient keep-alive error (will retry next interval): %s", err)
+        if self._client_lock.locked():
+            _LOGGER.debug("Skipping keep-alive tick while refresh/cookie update is in progress")
+            return
+        async with self._client_lock:
+            gen = self._cookie_generation
+            try:
+                await self.client.async_keepalive(self.account_id)
+                if gen == self._cookie_generation:
+                    self._persist_updated_cookies()
+                _LOGGER.debug("Veolia US session keep-alive succeeded for %s", self.account_id[-4:])
+            except (VeoliaAuthError, VeoliaCloudflareError) as err:
+                if gen != self._cookie_generation:
+                    return
+                _LOGGER.warning(
+                    "Veolia US session keep-alive detected expired session for %s (%s); "
+                    "pausing keep-alive and preserving cached sensor values until cookies are refreshed",
+                    self.account_id[-4:],
+                    err,
+                )
+                self._mark_session_expired(err)
+                self.async_update_listeners()
+            except VeoliaError as err:
+                _LOGGER.debug("Transient keep-alive error (will retry next interval): %s", err)
 
     async def async_request_full_backfill(self) -> None:
         """Request a full historical hourly backfill on the next refresh."""
@@ -260,76 +308,82 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
         now_local = datetime.now(tz)
         today_local = now_local.date()
 
-        try:
-            summary = await self.client.async_fetch_account_summary(self.account_id)
-
-            bill_breakdown = None
-            if summary.latest_bill_id:
-                try:
-                    bill_breakdown = await self.client.async_fetch_bill_detail(
-                        self.account_id, summary.latest_bill_id
-                    )
-                except VeoliaError as err:
-                    _LOGGER.debug("Optional bill detail fetch skipped: %s", err)
-
-            unread_messages = None
+        async with self._client_lock:
+            gen = self._cookie_generation
             try:
-                unread_messages = await self.client.async_fetch_unread_messages()
-            except VeoliaError as err:
-                _LOGGER.debug("Optional unread messages fetch skipped: %s", err)
+                summary = await self.client.async_fetch_account_summary(self.account_id)
 
-            # Determine hourly fetch window: initial/forced full backfill vs 72h rolling update
-            run_full_backfill = (not self._backfill_completed) or self._force_backfill
-            if run_full_backfill:
-                hourly_start = today_local - timedelta(days=self.backfill_days)
-            else:
-                hourly_start = (now_local - timedelta(hours=ROLLING_REWRITE_HOURS)).date()
+                # Account summary succeeded -> session is confirmed alive!
+                # Persist rotated cookies, clear expired state, and arm keep-alive right away
+                # so any transient failure in optional bill/CSV fetches won't leave session stuck expired.
+                if gen == self._cookie_generation:
+                    self._persist_updated_cookies()
+                self._mark_session_connected()
+                self.start_keepalive(summary.autologout_timeout_seconds)
 
-            hourly_points = await self.client.async_fetch_hourly_usage(
-                self.account_id,
-                hourly_start,
-                today_local,
-                tz,
-                unit=UNIT_GAL,
-            )
+                bill_breakdown = None
+                if summary.latest_bill_id:
+                    try:
+                        bill_breakdown = await self.client.async_fetch_bill_detail(
+                            self.account_id, summary.latest_bill_id
+                        )
+                    except VeoliaError as err:
+                        _LOGGER.debug("Optional bill detail fetch skipped: %s", err)
 
-            # Daily summary window (last 31 days for Yesterday / 7d / 30d sensors)
-            daily_points = await self.client.async_fetch_daily_usage(
-                self.account_id,
-                today_local - timedelta(days=31),
-                today_local,
-                unit=UNIT_GAL,
-            )
+                unread_messages = None
+                try:
+                    unread_messages = await self.client.async_fetch_unread_messages()
+                except VeoliaError as err:
+                    _LOGGER.debug("Optional unread messages fetch skipped: %s", err)
 
-            # Persist any refreshed cookies from Set-Cookie responses
-            self._persist_updated_cookies()
+                # Determine hourly fetch window: initial/forced full backfill vs 72h rolling update
+                run_full_backfill = (not self._backfill_completed) or self._force_backfill
+                if run_full_backfill:
+                    hourly_start = today_local - timedelta(days=self.backfill_days)
+                else:
+                    hourly_start = (now_local - timedelta(hours=ROLLING_REWRITE_HOURS)).date()
 
-            # Ensure keep-alive is active and adapted to server-reported Drupal autologout timeout
-            self.start_keepalive(summary.autologout_timeout_seconds)
-
-        except (VeoliaAuthError, VeoliaCloudflareError) as err:
-            self._mark_session_expired(err)
-            _LOGGER.warning(
-                "Veolia US session expired for account %s (%s). Preserving last known sensor values; "
-                "push fresh cookies via veolia_us.update_session or Reconfigure to resume syncing.",
-                self.account_id[-4:],
-                err,
-            )
-            fallback = self.data or self._cached_data
-            if fallback is not None:
-                return fallback
-            return VeoliaData(
-                summary=AccountSummary(
-                    account_id=self.account_id,
-                    account_label=self.account_label,
+                hourly_points = await self.client.async_fetch_hourly_usage(
+                    self.account_id,
+                    hourly_start,
+                    today_local,
+                    tz,
+                    unit=UNIT_GAL,
                 )
-            )
-        except VeoliaConnectionError as err:
-            raise UpdateFailed(str(err)) from err
-        except VeoliaError as err:
-            raise UpdateFailed(str(err)) from err
 
-        self._mark_session_connected()
+                # Daily summary window (last 31 days for Yesterday / 7d / 30d sensors)
+                daily_points = await self.client.async_fetch_daily_usage(
+                    self.account_id,
+                    today_local - timedelta(days=31),
+                    today_local,
+                    unit=UNIT_GAL,
+                )
+
+                if gen == self._cookie_generation:
+                    self._persist_updated_cookies()
+
+            except (VeoliaAuthError, VeoliaCloudflareError) as err:
+                if gen == self._cookie_generation:
+                    self._mark_session_expired(err)
+                    _LOGGER.warning(
+                        "Veolia US session expired for account %s (%s). Preserving last known sensor values; "
+                        "push fresh cookies via veolia_us.update_session or Reconfigure to resume syncing.",
+                        self.account_id[-4:],
+                        err,
+                    )
+                fallback = self.data or self._cached_data
+                if fallback is not None:
+                    return fallback
+                return VeoliaData(
+                    summary=AccountSummary(
+                        account_id=self.account_id,
+                        account_label=self.account_label,
+                    )
+                )
+            except VeoliaConnectionError as err:
+                raise UpdateFailed(str(err)) from err
+            except VeoliaError as err:
+                raise UpdateFailed(str(err)) from err
 
         # Import hourly points into Home Assistant Recorder external statistics
         rate_per_gal = bill_breakdown.effective_rate_per_gallon if bill_breakdown else None
