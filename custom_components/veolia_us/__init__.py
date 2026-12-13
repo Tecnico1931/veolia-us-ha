@@ -10,6 +10,7 @@ from .const import (
     CONF_USER_AGENT,
     DOMAIN,
     PLATFORMS,
+    SESSION_CONNECTED,
 )
 from .parser import parse_cookie_input
 
@@ -121,13 +122,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await async_setup(hass, {})
 
     coordinator = VeoliaUSCoordinator(hass, entry)
+    await coordinator.async_load_cached_data()
     await coordinator.async_config_entry_first_refresh()
-    autologout_s = (
-        coordinator.data.summary.autologout_timeout_seconds
-        if coordinator.data and coordinator.data.summary
-        else None
-    )
-    coordinator.start_keepalive(autologout_s)
+    if coordinator.session_status == SESSION_CONNECTED:
+        autologout_s = (
+            coordinator.data.summary.autologout_timeout_seconds
+            if coordinator.data and coordinator.data.summary
+            else None
+        )
+        coordinator.start_keepalive(autologout_s)
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))

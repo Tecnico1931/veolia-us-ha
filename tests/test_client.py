@@ -74,6 +74,9 @@ class _FakeCookieJar:
     def __init__(self) -> None:
         self.cookies: dict[str, str] = {}
 
+    def clear(self) -> None:
+        self.cookies.clear()
+
     def update_cookies(self, simple: object, response_url: object = None) -> None:
         for k, v in simple.items():  # type: ignore[attr-defined]
             self.cookies[k] = v.value
@@ -86,6 +89,7 @@ class _FakeSession:
     def __init__(self, responses: list[_FakeResponse]) -> None:
         self._responses = list(responses)
         self.calls: list[tuple[str, str, dict[str, str] | None]] = []
+        self.headers_seen: list[dict[str, str] | None] = []
         self.closed = False
         self.cookie_jar = _FakeCookieJar()
 
@@ -99,6 +103,7 @@ class _FakeSession:
         allow_redirects: bool = True,
     ) -> _FakeResponse:
         self.calls.append((method, url, data))
+        self.headers_seen.append(headers)
         if not self._responses:
             raise AssertionError(f"Unexpected HTTP call: {method} {url}")
         return self._responses.pop(0)
@@ -236,6 +241,10 @@ class TestVeoliaUSClient(unittest.TestCase):
         )
         client_ok = VeoliaUSClient(cookies={"SSESS": "live"}, session=ok_session)  # type: ignore[arg-type]
         self.assertTrue(asyncio.run(client_ok.async_keepalive("1234567890")))
+        self.assertEqual(
+            ok_session.headers_seen[0].get("X-Requested-With"),  # type: ignore[union-attr]
+            "XMLHttpRequest",
+        )
 
         expired_session = _FakeSession(
             [
@@ -245,8 +254,67 @@ class TestVeoliaUSClient(unittest.TestCase):
             ]
         )
         client_exp = VeoliaUSClient(cookies={"SSESS": "old"}, session=expired_session)  # type: ignore[arg-type]
-        with self.assertRaises(VeoliaAuthError):
+        with self.assertRaises(VeoliaAuthError) as ctx:
             asyncio.run(client_exp.async_keepalive("1234567890"))
+        self.assertIn("/user/login", str(ctx.exception))
+
+    def test_load_cookies_clears_stale_jar(self) -> None:
+        session = _FakeSession([])
+        client = VeoliaUSClient(cookies={"OLD_COOKIE": "1"}, session=session)  # type: ignore[arg-type]
+        client.load_cookies({"OLD_COOKIE": "1"})
+        self.assertIn("OLD_COOKIE", session.cookie_jar.cookies)
+        client.load_cookies({"SSESS_NEW": "2"})
+        self.assertNotIn("OLD_COOKIE", session.cookie_jar.cookies)
+        self.assertEqual(session.cookie_jar.cookies.get("SSESS_NEW"), "2")
+
+    def test_veolia_data_cache_round_trip(self) -> None:
+        from datetime import datetime, timezone
+        from custom_components.veolia_us.models import (
+            AccountSummary,
+            BillBreakdown,
+            MeterSummary,
+            VeoliaData,
+        )
+
+        original = VeoliaData(
+            summary=AccountSummary(
+                account_id="7886057268",
+                account_label="7886057268-434 4TH AVE",
+                balance_due=100.83,
+                due_date=date(2026, 12, 17),
+                current_bill_gallons=2827.44,
+                latest_bill_id="B1",
+                autologout_timeout_seconds=14400,
+                meter=MeterSummary(
+                    meter_number="M1",
+                    current_reading=133.0,
+                    total_usage_gallons=2992.0,
+                ),
+            ),
+            bill_breakdown=BillBreakdown(
+                bill_id="B1",
+                consumption_charge=24.11,
+                base_charge=63.10,
+                fee_surcharge_tax=13.62,
+                billed_gallons=2992.0,
+            ),
+            unread_messages=0,
+            last_valid_reading_utc=datetime(2026, 12, 13, 11, 0, tzinfo=timezone.utc),
+            yesterday_gallons=52.36,
+            last_7d_gallons=516.12,
+            last_30d_gallons=2244.0,
+            fetched_at_utc=datetime(2026, 12, 13, 14, 46, tzinfo=timezone.utc),
+        )
+        restored = VeoliaData.from_cache_dict(original.to_cache_dict())
+        assert restored is not None
+        self.assertEqual(restored.summary.account_id, "7886057268")
+        self.assertEqual(restored.summary.balance_due, 100.83)
+        self.assertEqual(restored.summary.due_date, date(2026, 12, 17))
+        self.assertEqual(restored.summary.meter.current_reading, 133.0)
+        assert restored.bill_breakdown is not None
+        self.assertAlmostEqual(restored.bill_breakdown.effective_rate_per_gallon or 0.0, 24.11 / 2992.0)
+        self.assertEqual(restored.yesterday_gallons, 52.36)
+        self.assertEqual(restored.last_valid_reading_utc, original.last_valid_reading_utc)
 
     def test_csv_transient_html_error_does_not_trigger_reauth(self) -> None:
         """An authenticated HTML error page on CSV should retry transiently, not force reauth."""

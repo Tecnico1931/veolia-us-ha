@@ -57,7 +57,7 @@ HOURLY_CHUNK_DAYS = 89  # Inclusive end-date means 89 days delta = 90 calendar d
 ROLLING_REWRITE_HOURS = 72  # Re-fetch last 72h to finalize PARTIAL / lagged AMI rows
 DEFAULT_SCAN_INTERVAL_HOURS = 6
 DEFAULT_SCAN_INTERVAL = timedelta(hours=DEFAULT_SCAN_INTERVAL_HOURS)
-DEFAULT_KEEPALIVE_MINUTES = 30
+DEFAULT_KEEPALIVE_MINUTES = 15
 MAX_KEEPALIVE_MINUTES = 120
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -69,6 +69,11 @@ DEFAULT_USER_AGENT = (
 FLAG_OK = "OK"
 FLAG_PARTIAL = "PARTIAL"
 FLAG_NO_DATA = "NO DATA"
+
+# Session status values
+SESSION_CONNECTED = "connected"
+SESSION_EXPIRED = "expired"
+SESSION_CLOUDFLARE = "cloudflare_blocked"
 
 # Platforms
 PLATFORMS = ["sensor", "button"]

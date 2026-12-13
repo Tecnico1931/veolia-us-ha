@@ -18,7 +18,14 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import BASE_URL, DOMAIN, UNIT_CCF
+from .const import (
+    BASE_URL,
+    DOMAIN,
+    SESSION_CLOUDFLARE,
+    SESSION_CONNECTED,
+    SESSION_EXPIRED,
+    UNIT_CCF,
+)
 from .coordinator import VeoliaUSCoordinator
 from .models import VeoliaData
 from .stats import consumption_statistic_id, cost_statistic_id, gallons_to_configured_unit
@@ -235,9 +242,11 @@ async def async_setup_entry(
 ) -> None:
     """Set up Veolia Water US sensors from a config entry."""
     coordinator: VeoliaUSCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(
+    entities: list[SensorEntity] = [
         VeoliaUSSensor(coordinator, description) for description in SENSORS
-    )
+    ]
+    entities.append(VeoliaUSSessionStatusSensor(coordinator))
+    async_add_entities(entities)
 
 
 class VeoliaUSSensor(CoordinatorEntity[VeoliaUSCoordinator], SensorEntity):
@@ -284,3 +293,49 @@ class VeoliaUSSensor(CoordinatorEntity[VeoliaUSCoordinator], SensorEntity):
         return self.entity_description.attrs_fn(
             self.coordinator.data, self.coordinator.configured_unit
         )
+
+
+class VeoliaUSSessionStatusSensor(CoordinatorEntity[VeoliaUSCoordinator], SensorEntity):
+    """Diagnostic sensor reporting current MyWater portal session health."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "session_status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [SESSION_CONNECTED, SESSION_EXPIRED, SESSION_CLOUDFLARE]
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: VeoliaUSCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.account_id}_session_status"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, coordinator.account_id)},
+            name=f"Veolia Water ({coordinator.account_id[-4:]})",
+            manufacturer="Veolia North America",
+            model="MyWater AMI Portal",
+            entry_type=DeviceEntryType.SERVICE,
+            configuration_url=f"{BASE_URL}/account-summary/{coordinator.account_id}",
+        )
+
+    @property
+    def icon(self) -> str:
+        if self.coordinator.session_status == SESSION_CONNECTED:
+            return "mdi:check-circle-outline"
+        return "mdi:alert-circle-outline"
+
+    @property
+    def native_value(self) -> str:
+        return self.coordinator.session_status
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        fetched = (
+            self.coordinator.data.fetched_at_utc.isoformat()
+            if self.coordinator.data and self.coordinator.data.fetched_at_utc
+            else None
+        )
+        return {
+            "last_error": self.coordinator.last_auth_error,
+            "last_successful_sync": fetched,
+            "keepalive_interval_seconds": self.coordinator.effective_keepalive_seconds,
+            "account_id": self.coordinator.account_id,
+        }

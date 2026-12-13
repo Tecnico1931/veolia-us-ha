@@ -121,6 +121,9 @@ class VeoliaUSClient:
         self._initial_cookies = dict(cookies)
         if self._session is None or self._session.closed:
             return
+        clear_fn = getattr(self._session.cookie_jar, "clear", None)
+        if callable(clear_fn):
+            clear_fn()
         simple: SimpleCookie[str] = SimpleCookie()
         for name, val in cookies.items():
             simple[name] = val
@@ -415,7 +418,11 @@ class VeoliaUSClient:
             await self._request_text(
                 "GET",
                 AUTOLOGOUT_SET_LAST_URL,
-                headers={"Accept": "application/json,*/*;q=0.8", "Referer": ACCOUNT_SUMMARY_URL},
+                headers={
+                    "Accept": "application/json, text/javascript, */*; q=0.01",
+                    "X-Requested-With": "XMLHttpRequest",
+                    "Referer": ACCOUNT_SUMMARY_URL,
+                },
                 allow_relogin=False,
             )
         except VeoliaError:
@@ -448,7 +455,10 @@ class VeoliaUSClient:
         if status2 == 200 and is_authenticated_page(html2, final_url2):
             return True
 
-        raise VeoliaAuthError("Veolia portal session expired during keep-alive check.")
+        raise VeoliaAuthError(
+            f"Veolia portal session expired during keep-alive check "
+            f"(profile={status}->{final_url}, summary={status2}->{final_url2})."
+        )
 
     async def async_fetch_hourly_usage(
         self,

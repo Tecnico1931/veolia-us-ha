@@ -7,8 +7,9 @@ from zoneinfo import ZoneInfo
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .client import (
@@ -38,9 +39,12 @@ from .const import (
     DOMAIN,
     FLAG_NO_DATA,
     ROLLING_REWRITE_HOURS,
+    SESSION_CLOUDFLARE,
+    SESSION_CONNECTED,
+    SESSION_EXPIRED,
     UNIT_GAL,
 )
-from .models import DailyUsagePoint, VeoliaData
+from .models import AccountSummary, DailyUsagePoint, VeoliaData
 from .stats import async_import_hourly_statistics
 
 _LOGGER = logging.getLogger(__name__)
@@ -58,6 +62,12 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
         self._force_backfill = False
         self._unsub_keepalive: CALLBACK_TYPE | None = None
         self._effective_keepalive_seconds: int | None = None
+        self.session_status: str = SESSION_CONNECTED
+        self.last_auth_error: str | None = None
+        self._cached_data: VeoliaData | None = None
+        self._store: Store[dict[str, object]] = Store(
+            hass, 1, f"{DOMAIN}.{self.account_id}"
+        )
 
         scan_hours = int(
             entry.options.get(
@@ -111,6 +121,63 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
             )
         )
 
+    @property
+    def effective_keepalive_seconds(self) -> int | None:
+        return self._effective_keepalive_seconds
+
+    @property
+    def repair_issue_id(self) -> str:
+        return f"session_expired_{self.account_id}"
+
+    async def async_load_cached_data(self) -> None:
+        """Load last successful sensor snapshot from HA Store so restarts stay populated."""
+        try:
+            stored = await self._store.async_load()
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Could not load cached Veolia snapshot: %s", err)
+            return
+        if isinstance(stored, dict):
+            parsed = VeoliaData.from_cache_dict(stored)
+            if parsed is not None:
+                self._cached_data = parsed
+                if self.data is None:
+                    self.data = parsed
+
+    def _mark_session_expired(self, err: Exception) -> None:
+        """Transition gracefully to expired/cloudflare state without breaking sensors."""
+        self.session_status = (
+            SESSION_CLOUDFLARE
+            if isinstance(err, VeoliaCloudflareError)
+            else SESSION_EXPIRED
+        )
+        self.last_auth_error = str(err)
+        self.stop_keepalive()
+        try:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                self.repair_issue_id,
+                is_fixable=False,
+                is_persistent=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="session_expired",
+                translation_placeholders={
+                    "account": self.account_id[-4:],
+                    "reason": str(err),
+                },
+            )
+        except Exception as issue_err:  # noqa: BLE001
+            _LOGGER.debug("Could not create repair issue: %s", issue_err)
+
+    def _mark_session_connected(self) -> None:
+        """Clear expired status and dismiss any active session repair issue."""
+        self.session_status = SESSION_CONNECTED
+        self.last_auth_error = None
+        try:
+            ir.async_delete_issue(self.hass, DOMAIN, self.repair_issue_id)
+        except Exception as issue_err:  # noqa: BLE001
+            _LOGGER.debug("Could not delete repair issue: %s", issue_err)
+
     def start_keepalive(self, autologout_timeout_seconds: int | None = None) -> None:
         """Schedule periodic session + drupal/autologout keep-alive pings."""
         minutes = self.keepalive_minutes
@@ -159,10 +226,14 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
             _LOGGER.debug("Veolia US session keep-alive succeeded for %s", self.account_id[-4:])
         except (VeoliaAuthError, VeoliaCloudflareError) as err:
             _LOGGER.warning(
-                "Veolia US session keep-alive detected expired session (%s); triggering refresh/reauth",
+                "Veolia US session keep-alive detected expired session for %s (%s); "
+                "pausing keep-alive and preserving cached sensor values until cookies are refreshed",
+                self.account_id[-4:],
                 err,
             )
-            await self.async_request_refresh()
+            self._mark_session_expired(err)
+            if self.data is not None:
+                self.async_set_updated_data(self.data)
         except VeoliaError as err:
             _LOGGER.debug("Transient keep-alive error (will retry next interval): %s", err)
 
@@ -233,16 +304,32 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
             # Persist any refreshed cookies from Set-Cookie responses
             self._persist_updated_cookies()
 
-            # Adapt keep-alive cadence to server-reported Drupal autologout timeout if present
-            if summary.autologout_timeout_seconds and self._unsub_keepalive is not None:
-                self.start_keepalive(summary.autologout_timeout_seconds)
+            # Ensure keep-alive is active and adapted to server-reported Drupal autologout timeout
+            self.start_keepalive(summary.autologout_timeout_seconds)
 
         except (VeoliaAuthError, VeoliaCloudflareError) as err:
-            raise ConfigEntryAuthFailed(str(err)) from err
+            self._mark_session_expired(err)
+            _LOGGER.warning(
+                "Veolia US session expired for account %s (%s). Preserving last known sensor values; "
+                "push fresh cookies via veolia_us.update_session or Reconfigure to resume syncing.",
+                self.account_id[-4:],
+                err,
+            )
+            fallback = self.data or self._cached_data
+            if fallback is not None:
+                return fallback
+            return VeoliaData(
+                summary=AccountSummary(
+                    account_id=self.account_id,
+                    account_label=self.account_label,
+                )
+            )
         except VeoliaConnectionError as err:
             raise UpdateFailed(str(err)) from err
         except VeoliaError as err:
             raise UpdateFailed(str(err)) from err
+
+        self._mark_session_connected()
 
         # Import hourly points into Home Assistant Recorder external statistics
         rate_per_gal = bill_breakdown.effective_rate_per_gallon if bill_breakdown else None
@@ -266,7 +353,7 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
         last_valid_utc = valid_hourly[-1].start_utc if valid_hourly else None
         yesterday_gal, last_7d_gal, last_30d_gal = _summarize_daily_usage(daily_points, today_local)
 
-        return VeoliaData(
+        new_data = VeoliaData(
             summary=summary,
             bill_breakdown=bill_breakdown,
             unread_messages=unread_messages,
@@ -278,6 +365,12 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
             last_30d_gallons=last_30d_gal,
             fetched_at_utc=datetime.now(timezone.utc),
         )
+        self._cached_data = new_data
+        try:
+            await self._store.async_save(new_data.to_cache_dict())
+        except Exception as store_err:  # noqa: BLE001
+            _LOGGER.debug("Could not persist Veolia snapshot cache: %s", store_err)
+        return new_data
 
     def _persist_updated_cookies(self) -> None:
         """Persist rotated cookies back to the ConfigEntry without reloading it."""
