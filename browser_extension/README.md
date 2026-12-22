@@ -19,6 +19,11 @@ A lightweight Manifest V3 browser extension for **Chrome, Edge, Brave, Arc, Viva
 
 ### Firefox / LibreWolf / Zen (140+)
 
+**Option 1 — Signed `.xpi` (Permanent install, when attached to the release):**
+1. Download `veolia-us-cookie-helper-firefox.xpi` from the [latest GitHub Release](https://github.com/Tecnico1931/veolia-us-ha/releases/latest).
+2. Drag and drop the `.xpi` file onto Firefox (or open `about:addons` → gear icon → **Install Add-on From File…**).
+
+**Option 2 — Unsigned `.zip` (Temporary add-on):**
 1. Download `veolia-us-cookie-helper-firefox.zip` from the [latest GitHub Release](https://github.com/Tecnico1931/veolia-us-ha/releases/latest) and unzip it.
 2. Open `about:debugging#/runtime/this-firefox` in Firefox.
 3. Click **Load Temporary Add-on…** and select `manifest.json` inside the unzipped folder.

@@ -1,0 +1,97 @@
+name: Release Extensions
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing release tag to attach assets to (e.g. v0.4.1); defaults to latest release"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-sign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build Chrome and Firefox extension packages
+        run: |
+          mkdir -p dist/chrome/icons dist/firefox/icons dist/signed
+
+          cp browser_extension/manifest.json \
+             browser_extension/background.js \
+             browser_extension/popup.js \
+             browser_extension/popup.html \
+             browser_extension/popup.css \
+             dist/chrome/
+          cp -R browser_extension/icons/* dist/chrome/icons/
+          (cd dist/chrome && zip -qr ../veolia-us-cookie-helper.zip .)
+
+          cp browser_extension/manifest.firefox.json dist/firefox/manifest.json
+          cp browser_extension/background.js \
+             browser_extension/popup.js \
+             browser_extension/popup.html \
+             browser_extension/popup.css \
+             dist/firefox/
+          cp -R browser_extension/icons/* dist/firefox/icons/
+          (cd dist/firefox && zip -qr ../veolia-us-cookie-helper-firefox.zip .)
+
+      - name: Lint Firefox extension package
+        run: npx --yes addons-linter dist/veolia-us-cookie-helper-firefox.zip
+
+      - name: Sign Firefox XPI via Mozilla AMO
+        shell: bash
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$AMO_JWT_ISSUER" ] || [ -z "$AMO_JWT_SECRET" ]; then
+            echo "::notice::AMO_JWT_ISSUER / AMO_JWT_SECRET not configured; skipping Firefox XPI signing."
+            exit 0
+          fi
+
+          npx --yes web-ext sign \
+            --source-dir dist/firefox \
+            --artifacts-dir dist/signed \
+            --channel unlisted \
+            --api-key "$AMO_JWT_ISSUER" \
+            --api-secret "$AMO_JWT_SECRET"
+
+          shopt -s nullglob
+          xpis=(dist/signed/*.xpi)
+          if [ ${#xpis[@]} -eq 0 ]; then
+            echo "::error::web-ext sign succeeded but produced no .xpi artifact"
+            exit 1
+          fi
+          cp "${xpis[0]}" dist/veolia-us-cookie-helper-firefox.xpi
+
+      - name: Upload extension assets to GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          TAG="${RELEASE_TAG:-${INPUT_TAG}}"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release view --json tagName --jq .tagName)
+          fi
+
+          ASSETS=(
+            dist/veolia-us-cookie-helper.zip
+            dist/veolia-us-cookie-helper-firefox.zip
+          )
+          if [ -f dist/veolia-us-cookie-helper-firefox.xpi ]; then
+            ASSETS+=(dist/veolia-us-cookie-helper-firefox.xpi)
+          fi
+
+          gh release upload "$TAG" "${ASSETS[@]}" --clobber
