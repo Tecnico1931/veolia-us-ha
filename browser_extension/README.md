@@ -1,6 +1,6 @@
 # Veolia Water US — Home Assistant Cookie Helper Extension
 
-A lightweight Manifest V3 browser extension for **Chrome, Edge, Brave, Arc, Vivaldi, and Firefox (109+)** that reads your authenticated `mywater.veolia.us` session cookies (including `HttpOnly` cookies like `SSESS*` and `cf_clearance`) and either copies them for initial Home Assistant setup or pushes them straight into Home Assistant with one click.
+A lightweight Manifest V3 browser extension for **Chrome, Edge, Brave, Arc, Vivaldi, and Firefox (140+)** that reads your authenticated `mywater.veolia.us` session cookies (including `HttpOnly` cookies like `SSESS*` and `cf_clearance`) and either copies them for initial Home Assistant setup or pushes them straight into Home Assistant with one click.
 
 > **Security & Privacy:** This extension never automates logins, never bypasses Cloudflare or CAPTCHAs, and never sends data to any third-party server. Your cookies and Home Assistant token are stored locally in your browser and sent only to the Home Assistant URL you configure.
 
@@ -17,7 +17,7 @@ A lightweight Manifest V3 browser extension for **Chrome, Edge, Brave, Arc, Viva
 4. Click **Load unpacked** and select the unzipped folder.
 5. Pin **Veolia Water US — Home Assistant Cookie Helper** to your toolbar.
 
-### Firefox / LibreWolf / Zen (109+)
+### Firefox / LibreWolf / Zen (140+)
 
 1. Download `veolia-us-cookie-helper-firefox.zip` from the [latest GitHub Release](https://github.com/Tecnico1931/veolia-us-ha/releases/latest) and unzip it.
 2. Open `about:debugging#/runtime/this-firefox` in Firefox.

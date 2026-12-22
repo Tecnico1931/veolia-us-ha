@@ -61,7 +61,7 @@ Or manually in HACS:
 
 ### Method A: Browser Session Cookies (Easiest with our Cookie Helper Extension)
 
-Use the included **[Veolia Water US — Cookie Helper Browser Extension](browser_extension/README.md)** (Chrome, Edge, Brave, Arc, Vivaldi, and Firefox 109+) — no DevTools required:
+Use the included **[Veolia Water US — Cookie Helper Browser Extension](browser_extension/README.md)** (Chrome, Edge, Brave, Arc, Vivaldi, and Firefox 140+) — no DevTools required:
 
 1. Download `veolia-us-cookie-helper.zip` (Chromium) or `veolia-us-cookie-helper-firefox.zip` (Firefox) from the [latest Release](https://github.com/Tecnico1931/veolia-us-ha/releases/latest) and install it per the [extension README](browser_extension/README.md).
 2. Sign into [`https://mywater.veolia.us`](https://mywater.veolia.us) normally (completing Cloudflare + Email/SMS OTP).

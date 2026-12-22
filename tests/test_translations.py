@@ -33,8 +33,13 @@ class TestPackagingAndTranslations(unittest.TestCase):
         self.assertEqual(ext_manifest["manifest_version"], 3)
         self.assertIn("cookies", ext_manifest["permissions"])
         self.assertEqual(ff_manifest["manifest_version"], 3)
+        self.assertLessEqual(len(ff_manifest["name"]), 45)
         self.assertEqual(ff_manifest["version"], ext_manifest["version"])
         self.assertIn("gecko", ff_manifest.get("browser_specific_settings", {}))
+        self.assertEqual(
+            ff_manifest["browser_specific_settings"]["gecko"].get("data_collection_permissions"),
+            {"required": ["none"]},
+        )
         self.assertEqual(ff_manifest["background"]["scripts"], ["background.js"])
         self.assertTrue((ext_dir / "popup.html").is_file())
         self.assertTrue((ext_dir / "popup.js").is_file())
