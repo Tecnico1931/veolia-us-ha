@@ -53,7 +53,7 @@ UNIT_CCF = "CCF"
 DEFAULT_UNIT = UNIT_GAL
 DEFAULT_BACKFILL_DAYS = 90
 MAX_BACKFILL_DAYS = 365
-HOURLY_CHUNK_DAYS = 89  # Inclusive end-date means 89 days delta = 90 calendar days
+HOURLY_CHUNK_DAYS = 29  # Inclusive end-date means 29 days delta = 30 calendar days
 ROLLING_REWRITE_HOURS = 72  # Re-fetch last 72h to finalize PARTIAL / lagged AMI rows
 DEFAULT_SCAN_INTERVAL_HOURS = 6
 DEFAULT_SCAN_INTERVAL = timedelta(hours=DEFAULT_SCAN_INTERVAL_HOURS)

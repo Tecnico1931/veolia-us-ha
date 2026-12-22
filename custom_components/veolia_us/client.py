@@ -4,10 +4,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from datetime import date, timedelta, timezone
 from http.cookies import CookieError, SimpleCookie
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 import aiohttp
@@ -49,7 +50,29 @@ from .parser import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30)
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=45)
+_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _summarize_html_response(html: str) -> str:
+    """Extract a short, safe diagnostic summary (title/snippet) from an HTML error page."""
+    if not html:
+        return "empty body"
+    title_match = _TITLE_RE.search(html[:4000])
+    if title_match:
+        title = " ".join(title_match.group(1).split())
+        if title:
+            return f"title={title[:120]!r}"
+    plain = " ".join(_TAG_RE.sub(" ", html[:2000]).split())
+    return f"snippet={plain[:120]!r}" if plain else "non-text HTML"
+
+
+def _mask_account_in_url(url: str, account_id: str) -> str:
+    """Mask account ID in a URL before logging."""
+    if account_id and len(account_id) > 4 and account_id in url:
+        return url.replace(account_id, f"...{account_id[-4:]}")
+    return url
 
 
 class VeoliaError(Exception):
@@ -186,7 +209,13 @@ class VeoliaUSClient:
                 final_url = str(resp.url)
                 status = resp.status
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
-            raise VeoliaConnectionError(f"Error communicating with mywater.veolia.us: {err}") from err
+            err_name = type(err).__name__
+            detail = str(err).strip()
+            path = urlsplit(url).path or "/"
+            msg = f"Error communicating with mywater.veolia.us ({err_name} on {path})"
+            if detail:
+                msg = f"{msg}: {detail}"
+            raise VeoliaConnectionError(msg) from err
 
         if is_cloudflare_challenge(text, status_code=status, headers=resp_headers):
             raise VeoliaCloudflareError(
@@ -506,8 +535,18 @@ class VeoliaUSClient:
                     raise VeoliaAuthError(
                         "Portal redirected CSV request to login; session has expired."
                     )
+                html_hint = _summarize_html_response(text)
+                safe_url = _mask_account_in_url(final_url, account_id)
+                _LOGGER.warning(
+                    "Veolia hourly CSV returned HTML (HTTP %s, url=%s, content_type=%s, %s)",
+                    status,
+                    safe_url,
+                    content_type or "unknown",
+                    html_hint,
+                )
                 raise VeoliaConnectionError(
-                    "Portal temporarily returned HTML instead of hourly CSV (likely transient backend/rate-limit error); will retry."
+                    f"Portal returned HTML instead of hourly CSV ({html_hint}); "
+                    "account may not have hourly AMI data or portal had a transient error."
                 )
 
             for pt in parse_hourly_csv(text, tz):
@@ -556,8 +595,18 @@ class VeoliaUSClient:
                 raise VeoliaAuthError(
                     "Portal redirected daily CSV request to login; session has expired."
                 )
+            html_hint = _summarize_html_response(text)
+            safe_url = _mask_account_in_url(final_url, account_id)
+            _LOGGER.warning(
+                "Veolia daily CSV returned HTML (HTTP %s, url=%s, content_type=%s, %s)",
+                status,
+                safe_url,
+                content_type or "unknown",
+                html_hint,
+            )
             raise VeoliaConnectionError(
-                "Portal temporarily returned HTML instead of daily CSV (likely transient backend/rate-limit error); will retry."
+                f"Portal returned HTML instead of daily CSV ({html_hint}); "
+                "account may not have daily usage data or portal had a transient error."
             )
 
         return parse_daily_csv(text)

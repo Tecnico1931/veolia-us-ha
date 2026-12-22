@@ -94,12 +94,14 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
             new_data[CONF_COOKIES] = cookies
             if ua:
                 new_data[CONF_USER_AGENT] = ua
+            coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+            if coordinator is not None:
+                coordinator._suppress_next_reload = True  # noqa: SLF001
             hass.config_entries.async_update_entry(entry, data=new_data)
 
             if entry.disabled_by is not None:
                 continue
 
-            coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
             if coordinator is not None:
                 await coordinator.async_apply_session_cookies(
                     cookies, ua, refresh=should_refresh
@@ -152,11 +154,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload integration ONLY when user options changed (not on internal cookie rotation)."""
+    """Reload integration on options or reconfigure changes, skipping internal cookie rotation."""
     coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
-    if coordinator is not None and dict(entry.options) == coordinator.last_options:
+    if coordinator is not None and coordinator._suppress_next_reload:  # noqa: SLF001
+        coordinator._suppress_next_reload = False  # noqa: SLF001
         _LOGGER.debug(
-            "Skipping reload for %s (entry.data cookie persistence only; options unchanged)",
+            "Skipping reload for %s (internal cookie persistence only)",
             entry.entry_id,
         )
         return

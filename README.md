@@ -61,9 +61,9 @@ Or manually in HACS:
 
 ### Method A: Browser Session Cookies (Easiest with our Cookie Helper Extension)
 
-Use the included **[Veolia Water US — Cookie Helper Browser Extension](browser_extension/README.md)** (Chrome, Edge, Brave, Arc) — no DevTools required:
+Use the included **[Veolia Water US — Cookie Helper Browser Extension](browser_extension/README.md)** (Chrome, Edge, Brave, Arc, Vivaldi, and Firefox 109+) — no DevTools required:
 
-1. Download `veolia-us-cookie-helper.zip` from the [latest Release](https://github.com/Tecnico1931/veolia-us-ha/releases/latest), unzip it, and load it unpacked at `chrome://extensions` (with **Developer mode** enabled).
+1. Download `veolia-us-cookie-helper.zip` (Chromium) or `veolia-us-cookie-helper-firefox.zip` (Firefox) from the [latest Release](https://github.com/Tecnico1931/veolia-us-ha/releases/latest) and install it per the [extension README](browser_extension/README.md).
 2. Sign into [`https://mywater.veolia.us`](https://mywater.veolia.us) normally (completing Cloudflare + Email/SMS OTP).
 3. Click the extension toolbar icon → **Copy for HA Setup** → paste directly into Home Assistant's **Browser Session Cookies** step.
 4. *(Optional 1-click refresh & auto-sync)* Enter your Home Assistant URL and a Long-Lived Access Token inside the extension popup to push fresh cookies directly to `veolia_us.update_session` (or enable **Auto-push cookies whenever I sign into mywater.veolia.us**).

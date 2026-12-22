@@ -505,9 +505,10 @@ class VeoliaUSConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             new_data.pop(CONF_USERNAME, None)
             new_data.pop(CONF_PASSWORD, None)
 
-        return self.async_update_reload_and_abort(
-            self._reauth_entry,
-            data=new_data,
+        self.hass.config_entries.async_update_entry(self._reauth_entry, data=new_data)
+        if not self._reauth_entry.update_listeners:
+            self.hass.config_entries.async_schedule_reload(self._reauth_entry.entry_id)
+        return self.async_abort(
             reason="reconfigure_successful" if self._is_reconfigure else "reauth_successful",
         )
 

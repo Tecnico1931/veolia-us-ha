@@ -1,3 +1,4 @@
+const api = globalThis.browser ?? globalThis.chrome;
 const PORTAL_URL = "https://mywater.veolia.us/account-summary";
 const EXCLUDED_PATHS = ["/user/login", "/user/logout"];
 const MIN_SYNC_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes debounce unless session/CF cookie changed
@@ -38,15 +39,15 @@ function getSessionSignature(cookieMap) {
 }
 
 async function setBadge(text, color, clearAfterMin = 0.1) {
-  await chrome.action.setBadgeBackgroundColor({ color });
-  await chrome.action.setBadgeText({ text });
+  await api.action.setBadgeBackgroundColor({ color });
+  await api.action.setBadgeText({ text });
   if (clearAfterMin > 0) {
-    chrome.alarms.create(CLEAR_BADGE_ALARM, { delayInMinutes: clearAfterMin });
+    api.alarms.create(CLEAR_BADGE_ALARM, { delayInMinutes: clearAfterMin });
   }
 }
 
 async function tryAutoSync() {
-  const cfg = await chrome.storage.local.get([
+  const cfg = await api.storage.local.get([
     "haUrl",
     "haToken",
     "accountId",
@@ -64,12 +65,12 @@ async function tryAutoSync() {
   } catch {
     return;
   }
-  const hasPerm = await chrome.permissions.contains({ origins: [originPattern] });
+  const hasPerm = await api.permissions.contains({ origins: [originPattern] });
   if (!hasPerm) {
     return;
   }
 
-  const cookies = await chrome.cookies.getAll({ url: PORTAL_URL });
+  const cookies = await api.cookies.getAll({ url: PORTAL_URL });
   const cookieMap = cookiesToMap(cookies);
   const sessionSig = getSessionSignature(cookieMap);
   if (!sessionSig) {
@@ -102,35 +103,35 @@ async function tryAutoSync() {
     });
 
     if (resp.ok) {
-      await chrome.storage.local.set({
+      await api.storage.local.set({
         lastSyncAt: new Date().toISOString(),
         lastSessionSig: sessionSig,
         lastSyncError: "",
       });
       await setBadge("OK", "#16a34a", 0.1);
     } else {
-      await chrome.storage.local.set({
+      await api.storage.local.set({
         lastSyncError: `Auto-sync failed (HTTP ${resp.status})`,
       });
       await setBadge("!", "#dc2626", 1);
     }
   } catch (err) {
-    await chrome.storage.local.set({
+    await api.storage.local.set({
       lastSyncError: `Auto-sync error: ${err?.message || err}`,
     });
     await setBadge("!", "#dc2626", 1);
   }
 }
 
-chrome.alarms.onAlarm.addListener((alarm) => {
+api.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === CLEAR_BADGE_ALARM) {
-    void chrome.action.setBadgeText({ text: "" });
+    void api.action.setBadgeText({ text: "" });
   } else if (alarm.name === COOKIE_DEBOUNCE_ALARM) {
     void tryAutoSync();
   }
 });
 
-chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
+api.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
   if (changeInfo.status !== "complete" || !tab.url) {
     return;
   }
@@ -147,7 +148,7 @@ chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
   }
 });
 
-chrome.cookies.onChanged.addListener((changeInfo) => {
+api.cookies.onChanged.addListener((changeInfo) => {
   if (changeInfo.removed || !changeInfo.cookie) return;
   const { domain, name } = changeInfo.cookie;
   if (!domain || !domain.endsWith("veolia.us")) return;
@@ -157,6 +158,6 @@ chrome.cookies.onChanged.addListener((changeInfo) => {
     name.startsWith("SESS")
   ) {
     // Small debounce so login + Cloudflare cookies settle together before pushing
-    chrome.alarms.create(COOKIE_DEBOUNCE_ALARM, { delayInMinutes: 0.05 });
+    api.alarms.create(COOKIE_DEBOUNCE_ALARM, { delayInMinutes: 0.05 });
   }
 });

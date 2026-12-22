@@ -69,6 +69,7 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
         self._cached_data: VeoliaData | None = None
         self._client_lock = asyncio.Lock()
         self._cookie_generation: int = 0
+        self._suppress_next_reload: bool = False
         self._store: Store[dict[str, object]] = Store(
             hass, 1, f"{DOMAIN}.{self.account_id}"
         )
@@ -90,7 +91,7 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_{self.account_id}",
+            name=f"{DOMAIN}_{self.account_id[-4:]}",
             update_interval=timedelta(hours=max(1, scan_hours)),
         )
 
@@ -345,21 +346,47 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
                 else:
                     hourly_start = (now_local - timedelta(hours=ROLLING_REWRITE_HOURS)).date()
 
-                hourly_points = await self.client.async_fetch_hourly_usage(
-                    self.account_id,
-                    hourly_start,
-                    today_local,
-                    tz,
-                    unit=UNIT_GAL,
-                )
+                hourly_points = []
+                hourly_succeeded = False
+                try:
+                    hourly_points = await self.client.async_fetch_hourly_usage(
+                        self.account_id,
+                        hourly_start,
+                        today_local,
+                        tz,
+                        unit=UNIT_GAL,
+                    )
+                    hourly_succeeded = True
+                except (VeoliaAuthError, VeoliaCloudflareError):
+                    raise
+                except VeoliaError as err:
+                    _LOGGER.warning(
+                        "Hourly usage CSV unavailable for account %s (%s); "
+                        "continuing with account summary and daily usage.",
+                        self.account_id[-4:],
+                        err,
+                    )
 
                 # Daily summary window (last 31 days for Yesterday / 7d / 30d sensors)
-                daily_points = await self.client.async_fetch_daily_usage(
-                    self.account_id,
-                    today_local - timedelta(days=31),
-                    today_local,
-                    unit=UNIT_GAL,
-                )
+                daily_points = []
+                daily_succeeded = False
+                try:
+                    daily_points = await self.client.async_fetch_daily_usage(
+                        self.account_id,
+                        today_local - timedelta(days=31),
+                        today_local,
+                        unit=UNIT_GAL,
+                    )
+                    daily_succeeded = True
+                except (VeoliaAuthError, VeoliaCloudflareError):
+                    raise
+                except VeoliaError as err:
+                    _LOGGER.warning(
+                        "Daily usage CSV unavailable for account %s (%s); "
+                        "continuing with account summary.",
+                        self.account_id[-4:],
+                        err,
+                    )
 
                 if gen == self._cookie_generation:
                     self._persist_updated_cookies()
@@ -389,25 +416,40 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
 
         # Import hourly points into Home Assistant Recorder external statistics
         rate_per_gal = bill_breakdown.effective_rate_per_gallon if bill_breakdown else None
-        try:
-            imported_count = await async_import_hourly_statistics(
-                self.hass,
-                self.account_id,
-                summary.account_label or self.account_label,
-                hourly_points,
-                unit=self.configured_unit,
-                rate_per_gallon=rate_per_gal,
-                import_cost=self.import_cost_stats,
-            )
-            if imported_count > 0 or run_full_backfill:
-                self._backfill_completed = True
-                self._force_backfill = False
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("Failed to import Recorder statistics for %s: %s", self.account_id, err)
+        if hourly_succeeded:
+            try:
+                imported_count = await async_import_hourly_statistics(
+                    self.hass,
+                    self.account_id,
+                    summary.account_label or self.account_label,
+                    hourly_points,
+                    unit=self.configured_unit,
+                    rate_per_gallon=rate_per_gal,
+                    import_cost=self.import_cost_stats,
+                )
+                if imported_count > 0 or run_full_backfill:
+                    self._backfill_completed = True
+                    self._force_backfill = False
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Failed to import Recorder statistics for %s: %s", self.account_id[-4:], err)
 
+        prev = self.data or self._cached_data
         valid_hourly = [p for p in hourly_points if p.is_valid_reading]
-        last_valid_utc = valid_hourly[-1].start_utc if valid_hourly else None
-        yesterday_gal, last_7d_gal, last_30d_gal = _summarize_daily_usage(daily_points, today_local)
+        if valid_hourly:
+            last_valid_utc = valid_hourly[-1].start_utc
+        elif not hourly_succeeded and prev is not None:
+            last_valid_utc = prev.last_valid_reading_utc
+        else:
+            last_valid_utc = None
+
+        if daily_succeeded:
+            yesterday_gal, last_7d_gal, last_30d_gal = _summarize_daily_usage(daily_points, today_local)
+        elif prev is not None:
+            yesterday_gal = prev.yesterday_gallons
+            last_7d_gal = prev.last_7d_gallons
+            last_30d_gal = prev.last_30d_gallons
+        else:
+            yesterday_gal, last_7d_gal, last_30d_gal = None, None, None
 
         new_data = VeoliaData(
             summary=summary,
@@ -435,6 +477,7 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
         if updated and updated != current:
             new_data = dict(self.entry.data)
             new_data[CONF_COOKIES] = updated
+            self._suppress_next_reload = True
             self.hass.config_entries.async_update_entry(self.entry, data=new_data)
 
 

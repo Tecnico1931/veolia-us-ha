@@ -29,8 +29,13 @@ class TestPackagingAndTranslations(unittest.TestCase):
     def test_browser_extension_manifest_and_assets(self) -> None:
         ext_dir = ROOT / "browser_extension"
         ext_manifest = json.loads((ext_dir / "manifest.json").read_text(encoding="utf-8"))
+        ff_manifest = json.loads((ext_dir / "manifest.firefox.json").read_text(encoding="utf-8"))
         self.assertEqual(ext_manifest["manifest_version"], 3)
         self.assertIn("cookies", ext_manifest["permissions"])
+        self.assertEqual(ff_manifest["manifest_version"], 3)
+        self.assertEqual(ff_manifest["version"], ext_manifest["version"])
+        self.assertIn("gecko", ff_manifest.get("browser_specific_settings", {}))
+        self.assertEqual(ff_manifest["background"]["scripts"], ["background.js"])
         self.assertTrue((ext_dir / "popup.html").is_file())
         self.assertTrue((ext_dir / "popup.js").is_file())
         self.assertTrue((ext_dir / "background.js").is_file())

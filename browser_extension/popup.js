@@ -1,3 +1,4 @@
+const api = globalThis.browser ?? globalThis.chrome;
 const PORTAL_URL = "https://mywater.veolia.us/account-summary";
 const STORAGE_KEYS = ["haUrl", "haToken", "accountId", "autoSync", "lastSyncAt", "lastSyncError"];
 
@@ -65,7 +66,7 @@ function setFeedback(text, kind = "") {
 }
 
 async function loadCookies() {
-  const all = await chrome.cookies.getAll({ url: PORTAL_URL });
+  const all = await api.cookies.getAll({ url: PORTAL_URL });
   currentCookies = all;
 
   const map = cookiesToMap(all);
@@ -109,20 +110,21 @@ async function saveSettings() {
   const haToken = document.getElementById("ha-token").value.trim();
   const accountId = document.getElementById("account-id").value.trim();
   const autoSync = document.getElementById("auto-sync").checked;
-  await chrome.storage.local.set({ haUrl, haToken, accountId, autoSync });
+  await api.storage.local.set({ haUrl, haToken, accountId, autoSync });
   return { haUrl, haToken, accountId, autoSync };
 }
 
-async function ensureHostPermission(haUrl) {
+function requestHostPermission(haUrl) {
+  // Must be called synchronously inside a user-gesture handler (required by Firefox)
   const originPattern = `${new URL(haUrl).origin}/*`;
-  const already = await chrome.permissions.contains({ origins: [originPattern] });
-  if (already) return true;
-  return chrome.permissions.request({ origins: [originPattern] });
+  return api.permissions.request({ origins: [originPattern] });
 }
 
 async function pushToHomeAssistant() {
   setFeedback("");
-  const { haUrl, haToken, accountId } = await saveSettings();
+  const haUrl = normalizeHaUrl(document.getElementById("ha-url").value);
+  const haToken = document.getElementById("ha-token").value.trim();
+  const accountId = document.getElementById("account-id").value.trim();
 
   if (!haUrl) {
     setFeedback("Enter a valid Home Assistant URL (e.g. https://ha.example.com).", "err");
@@ -137,11 +139,13 @@ async function pushToHomeAssistant() {
     return;
   }
 
-  const granted = await ensureHostPermission(haUrl);
+  const granted = await requestHostPermission(haUrl);
   if (!granted) {
     setFeedback("Permission to contact your Home Assistant URL was denied.", "err");
     return;
   }
+
+  await saveSettings();
 
   const btn = document.getElementById("push-ha-btn");
   btn.disabled = true;
@@ -196,7 +200,7 @@ async function pushToHomeAssistant() {
     }
 
     const nowIso = new Date().toISOString();
-    await chrome.storage.local.set({
+    await api.storage.local.set({
       lastSyncAt: nowIso,
       lastSessionSig: getSessionSignature(cookieMap),
       lastSyncError: "",
@@ -222,7 +226,7 @@ function updateLastSyncText(iso) {
 }
 
 async function init() {
-  const stored = await chrome.storage.local.get(STORAGE_KEYS);
+  const stored = await api.storage.local.get(STORAGE_KEYS);
   if (stored.haUrl) document.getElementById("ha-url").value = stored.haUrl;
   if (stored.haToken) document.getElementById("ha-token").value = stored.haToken;
   if (stored.accountId) document.getElementById("account-id").value = stored.accountId;
@@ -235,7 +239,7 @@ async function init() {
   await loadCookies();
 
   document.getElementById("open-portal-btn").addEventListener("click", () => {
-    chrome.tabs.create({ url: PORTAL_URL });
+    api.tabs.create({ url: PORTAL_URL });
   });
 
   document.getElementById("copy-curl-btn").addEventListener("click", async () => {
@@ -255,10 +259,12 @@ async function init() {
 
   for (const id of ["ha-url", "ha-token", "account-id", "auto-sync"]) {
     document.getElementById(id).addEventListener("change", async () => {
-      const cfg = await saveSettings();
-      if ((id === "auto-sync" || id === "ha-url") && cfg.autoSync && cfg.haUrl) {
-        await ensureHostPermission(cfg.haUrl);
+      const haUrl = normalizeHaUrl(document.getElementById("ha-url").value);
+      const autoSync = document.getElementById("auto-sync").checked;
+      if ((id === "auto-sync" || id === "ha-url") && autoSync && haUrl) {
+        await requestHostPermission(haUrl);
       }
+      await saveSettings();
     });
   }
 

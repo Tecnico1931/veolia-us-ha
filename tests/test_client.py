@@ -188,14 +188,17 @@ class TestVeoliaUSClient(unittest.TestCase):
             "Meter,Start Date,End Date,Water Consumption (Gallons),Data Flag\n"
             "99887766,2026-08-15 00:00:00,2026-08-15 01:00:00,7.48,OK\n"
         )
-        csv_chunk_2 = (
+        csv_empty = "Meter,Start Date,End Date,Water Consumption (Gallons),Data Flag\n"
+        csv_chunk_last = (
             "Meter,Start Date,End Date,Water Consumption (Gallons),Data Flag\n"
             "99887766,2026-12-11 07:00:00,2026-12-11 08:00:00,14.96,OK\n"
         )
         session = _FakeSession(
             [
                 _FakeResponse(200, "https://mywater.veolia.us/csv", csv_chunk_1, {"Content-Type": "text/csv"}),
-                _FakeResponse(200, "https://mywater.veolia.us/csv", csv_chunk_2, {"Content-Type": "text/csv"}),
+                _FakeResponse(200, "https://mywater.veolia.us/csv", csv_empty, {"Content-Type": "text/csv"}),
+                _FakeResponse(200, "https://mywater.veolia.us/csv", csv_empty, {"Content-Type": "text/csv"}),
+                _FakeResponse(200, "https://mywater.veolia.us/csv", csv_chunk_last, {"Content-Type": "text/csv"}),
             ]
         )
         client = VeoliaUSClient(session=session)  # type: ignore[arg-type]
@@ -208,12 +211,27 @@ class TestVeoliaUSClient(unittest.TestCase):
                 NY_TZ,
             )
         )
-        self.assertEqual(len(session.calls), 2)
-        self.assertIn("/2026-08-15/2026-11-12/HOURLY/GAL", session.calls[0][1])
-        self.assertIn("/2026-11-13/2026-12-11/HOURLY/GAL", session.calls[1][1])
+        self.assertEqual(len(session.calls), 4)
+        self.assertIn("/2026-08-15/2026-09-13/HOURLY/GAL", session.calls[0][1])
+        self.assertIn("/2026-09-14/2026-10-13/HOURLY/GAL", session.calls[1][1])
+        self.assertIn("/2026-10-14/2026-11-12/HOURLY/GAL", session.calls[2][1])
+        self.assertIn("/2026-11-13/2026-12-11/HOURLY/GAL", session.calls[3][1])
         self.assertEqual(len(pts), 2)
         self.assertEqual(pts[0].gallons, 7.48)
         self.assertEqual(pts[1].gallons, 14.96)
+
+    def test_timeout_error_includes_type_and_path(self) -> None:
+        class _TimeoutSession:
+            closed = False
+
+            def request(self, *_args: Any, **_kwargs: Any) -> Any:
+                raise asyncio.TimeoutError()
+
+        client = VeoliaUSClient(session=_TimeoutSession())  # type: ignore[arg-type]
+        with self.assertRaises(VeoliaConnectionError) as ctx:
+            asyncio.run(client.async_validate_session())
+        self.assertIn("TimeoutError", str(ctx.exception))
+        self.assertIn("/account-summary", str(ctx.exception))
 
     def test_expired_cookie_session_raises_auth_error(self) -> None:
         login_html = "<form><input name='name'/><input type='password' name='pass'/></form>"
