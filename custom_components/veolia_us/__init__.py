@@ -50,7 +50,7 @@ def normalize_service_cookies(
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Register domain-level services (available even while an entry awaits reauth)."""
     import voluptuous as vol
-    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.exceptions import HomeAssistantError, Unauthorized
     from homeassistant.helpers import config_validation as cv
 
     if hass.services.has_service(DOMAIN, SERVICE_UPDATE_SESSION):
@@ -66,6 +66,14 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     )
 
     async def _handle_update_session(call: ServiceCall) -> None:
+        if call.context.user_id is not None:
+            user = await hass.auth.async_get_user(call.context.user_id)
+            if user is None or not user.is_admin:
+                raise Unauthorized(
+                    context=call.context,
+                    permission="admin",
+                )
+
         cookies, ua = normalize_service_cookies(
             call.data["cookies"], call.data.get("user_agent")
         )
@@ -95,9 +103,12 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
             if ua:
                 new_data[CONF_USER_AGENT] = ua
             coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
-            if coordinator is not None:
-                coordinator._suppress_next_reload = True  # noqa: SLF001
-            hass.config_entries.async_update_entry(entry, data=new_data)
+            if new_data != dict(entry.data):
+                if coordinator is not None:
+                    coordinator._suppress_next_reload = True  # noqa: SLF001
+                changed = hass.config_entries.async_update_entry(entry, data=new_data)
+                if changed is False and coordinator is not None:
+                    coordinator._suppress_next_reload = False  # noqa: SLF001
 
             if entry.disabled_by is not None:
                 continue

@@ -12,7 +12,7 @@ Because `mywater.veolia.us` AMI smart meters report hourly data with an upstream
 ## Features
 
 - **Home Assistant Energy / Water Dashboard ready**
-  - Backfills up to **365 days** of hourly AMI usage (in 90-day chunks) into external long-term statistic `veolia_us:water_consumption_<account_id>` (`gal` or `CCF`, `1 CCF = 748 gal`).
+  - Backfills up to **365 days** of hourly AMI usage (default **90 days**, fetched in **30-day** chunks) into external long-term statistic `veolia_us:water_consumption_<account_id>` (`gal` or `CCF`, `1 CCF = 748 gal`). *(If you switch between `gal` and `CCF` after importing, clear the statistic in Developer Tools → Statistics and press **Re-run full backfill** so prior history matches the new unit.)*
   - Rolling **72-hour rewrite window** on each refresh anchors from your Recorder's existing cumulative sum so `PARTIAL` / delayed intervals finalize cleanly without drift.
   - Handles the `mywater.veolia.us` **DST fall-back quirk** (25-hour days with duplicated `00:00:00`–`01:00:00` rows) so Recorder imports never collide on duplicate UTC timestamps.
   - Optional **Estimated Water Cost** external statistic (`veolia_us:water_cost_<account_id>`, `USD`) derived from your latest bill's marginal consumption rate.
@@ -71,7 +71,7 @@ Use the included **[Veolia Water US — Cookie Helper Browser Extension](browser
 *(Manual DevTools fallback: sign into `mywater.veolia.us`, open DevTools → Network → reload `/account-summary` → right-click `account-summary` → **Copy as cURL** → paste into Home Assistant.)*
 
 #### Session Keep-Alive & Updating Cookies via `curl`
-- **Automatic Session Keep-Alive (`v0.3.2+`):** By default, the integration resets Drupal's `autologout` timer (`/autologout_ajax_set_last`) and fetches a lightweight authenticated page (`/user-myprofile`) every **30 minutes** (auto-adapting to `<= 45%` of the portal's `drupalSettings.autologout.timeout`, which is 4 hours / `14400s` on NJ accounts; configurable under **Configure → Session keep-alive ping interval**, `0` to disable), persisting any rotated `Set-Cookie` headers without reloading the integration.
+- **Automatic Session Keep-Alive (`v0.3.2+`):** By default, the integration resets Drupal's `autologout` timer (`/autologout_ajax_set_last`) and fetches a lightweight authenticated page (`/user-myprofile`) every **15 minutes** (auto-adapting to `<= 45%` of the portal's `drupalSettings.autologout.timeout`, which is 4 hours / `14400s` on NJ accounts; configurable under **Configure → Session keep-alive ping interval**, `0` to disable), persisting any rotated `Set-Cookie` headers without reloading the integration.
 - **Push fresh cookies from any terminal / script via `curl`:**
   ```bash
   curl -X POST "https://<YOUR_HA_URL>/api/services/veolia_us/update_session" \

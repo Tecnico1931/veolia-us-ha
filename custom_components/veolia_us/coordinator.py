@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from homeassistant.config_entries import ConfigEntry
@@ -339,12 +339,19 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
                 except VeoliaError as err:
                     _LOGGER.debug("Optional unread messages fetch skipped: %s", err)
 
-                # Determine hourly fetch window: initial/forced full backfill vs 72h rolling update
+                # Determine hourly fetch window: initial/forced full backfill, gap recovery, or 72h rolling update
+                prev_snapshot = self.data or self._cached_data
                 run_full_backfill = (not self._backfill_completed) or self._force_backfill
-                if run_full_backfill:
-                    hourly_start = today_local - timedelta(days=self.backfill_days)
-                else:
-                    hourly_start = (now_local - timedelta(hours=ROLLING_REWRITE_HOURS)).date()
+                hourly_start = compute_hourly_fetch_start(
+                    now_local,
+                    backfill_days=self.backfill_days,
+                    run_full_backfill=run_full_backfill,
+                    last_valid_reading_utc=(
+                        prev_snapshot.last_valid_reading_utc
+                        if prev_snapshot is not None
+                        else None
+                    ),
+                )
 
                 hourly_points = []
                 hourly_succeeded = False
@@ -478,7 +485,38 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
             new_data = dict(self.entry.data)
             new_data[CONF_COOKIES] = updated
             self._suppress_next_reload = True
-            self.hass.config_entries.async_update_entry(self.entry, data=new_data)
+            changed = self.hass.config_entries.async_update_entry(self.entry, data=new_data)
+            if changed is False:
+                self._suppress_next_reload = False
+
+
+def compute_hourly_fetch_start(
+    now_local: datetime,
+    *,
+    backfill_days: int,
+    run_full_backfill: bool,
+    last_valid_reading_utc: datetime | None,
+) -> date:
+    """Compute the start date for the hourly CSV fetch.
+
+    - Initial or forced backfill: `today - backfill_days`.
+    - Normal incremental refresh: last `ROLLING_REWRITE_HOURS` (72h), automatically
+      extended back to `last_valid_reading_utc` (minus 1 day overlap, capped at
+      `backfill_days`) if the previous reading is older than 72h (e.g. after a
+      multi-day expired session).
+    """
+    today_local = now_local.date()
+    earliest_allowed = today_local - timedelta(days=max(1, backfill_days))
+    if run_full_backfill:
+        return earliest_allowed
+
+    rolling_start = (now_local - timedelta(hours=ROLLING_REWRITE_HOURS)).date()
+    if last_valid_reading_utc is not None:
+        last_valid_local_date = last_valid_reading_utc.astimezone(now_local.tzinfo).date()
+        gap_start = last_valid_local_date - timedelta(days=1)
+        if gap_start < rolling_start:
+            return max(earliest_allowed, gap_start)
+    return rolling_start
 
 
 def _summarize_daily_usage(
