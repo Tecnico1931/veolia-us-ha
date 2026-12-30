@@ -555,9 +555,11 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
         if updated and updated != current:
             new_data = dict(self.entry.data)
             new_data[CONF_COOKIES] = updated
-            self._suppress_next_reload = True
+            has_listeners = bool(getattr(self.entry, "update_listeners", None))
+            if has_listeners:
+                self._suppress_next_reload = True
             changed = self.hass.config_entries.async_update_entry(self.entry, data=new_data)
-            if changed is False:
+            if changed is False and has_listeners:
                 self._suppress_next_reload = False
 
     async def _async_fetch_exclusion_active_days(

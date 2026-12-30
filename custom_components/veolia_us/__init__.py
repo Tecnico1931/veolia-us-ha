@@ -104,10 +104,11 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
                 new_data[CONF_USER_AGENT] = ua
             coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
             if new_data != dict(entry.data):
-                if coordinator is not None:
+                has_listeners = bool(getattr(entry, "update_listeners", None))
+                if coordinator is not None and has_listeners:
                     coordinator._suppress_next_reload = True  # noqa: SLF001
                 changed = hass.config_entries.async_update_entry(entry, data=new_data)
-                if changed is False and coordinator is not None:
+                if changed is False and coordinator is not None and has_listeners:
                     coordinator._suppress_next_reload = False  # noqa: SLF001
 
             if entry.disabled_by is not None:
