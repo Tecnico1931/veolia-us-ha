@@ -13,6 +13,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .analytics import compute_usage_analytics
 from .client import (
     VeoliaAuthError,
     VeoliaCloudflareError,
@@ -27,16 +28,22 @@ from .const import (
     CONF_AUTH_METHOD,
     CONF_BACKFILL_DAYS,
     CONF_COOKIES,
+    CONF_HIGH_USAGE_THRESHOLD_PCT,
     CONF_IMPORT_COST_STATS,
     CONF_KEEPALIVE_MINUTES,
+    CONF_LEAK_CONTINUOUS_HOURS,
     CONF_PASSWORD,
     CONF_SCAN_INTERVAL_HOURS,
+    CONF_STALE_READING_HOURS,
     CONF_UNIT,
     CONF_USER_AGENT,
     CONF_USERNAME,
     DEFAULT_BACKFILL_DAYS,
+    DEFAULT_HIGH_USAGE_THRESHOLD_PCT,
     DEFAULT_KEEPALIVE_MINUTES,
+    DEFAULT_LEAK_CONTINUOUS_HOURS,
     DEFAULT_SCAN_INTERVAL_HOURS,
+    DEFAULT_STALE_READING_HOURS,
     DEFAULT_UNIT,
     DOMAIN,
     FLAG_NO_DATA,
@@ -123,6 +130,39 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
             self.entry.options.get(
                 CONF_KEEPALIVE_MINUTES,
                 self.entry.data.get(CONF_KEEPALIVE_MINUTES, DEFAULT_KEEPALIVE_MINUTES),
+            )
+        )
+
+    @property
+    def leak_continuous_hours(self) -> int:
+        return int(
+            self.entry.options.get(
+                CONF_LEAK_CONTINUOUS_HOURS,
+                self.entry.data.get(
+                    CONF_LEAK_CONTINUOUS_HOURS, DEFAULT_LEAK_CONTINUOUS_HOURS
+                ),
+            )
+        )
+
+    @property
+    def high_usage_threshold_pct(self) -> int:
+        return int(
+            self.entry.options.get(
+                CONF_HIGH_USAGE_THRESHOLD_PCT,
+                self.entry.data.get(
+                    CONF_HIGH_USAGE_THRESHOLD_PCT, DEFAULT_HIGH_USAGE_THRESHOLD_PCT
+                ),
+            )
+        )
+
+    @property
+    def stale_reading_hours(self) -> int:
+        return int(
+            self.entry.options.get(
+                CONF_STALE_READING_HOURS,
+                self.entry.data.get(
+                    CONF_STALE_READING_HOURS, DEFAULT_STALE_READING_HOURS
+                ),
             )
         )
 
@@ -374,13 +414,13 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
                         err,
                     )
 
-                # Daily summary window (last 31 days for Yesterday / 7d / 30d sensors)
+                # Daily summary window (last 35 days so Yesterday / 7d / 30d + prior baseline have full coverage)
                 daily_points = []
                 daily_succeeded = False
                 try:
                     daily_points = await self.client.async_fetch_daily_usage(
                         self.account_id,
-                        today_local - timedelta(days=31),
+                        today_local - timedelta(days=35),
                         today_local,
                         unit=UNIT_GAL,
                     )
@@ -458,6 +498,19 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
         else:
             yesterday_gal, last_7d_gal, last_30d_gal = None, None, None
 
+        if daily_succeeded or hourly_succeeded:
+            analytics = compute_usage_analytics(
+                daily_points if daily_succeeded else (prev.daily_points if prev else []),
+                hourly_points if hourly_succeeded else (prev.hourly_points if prev else []),
+                today_local,
+                leak_continuous_hours=self.leak_continuous_hours,
+                high_usage_threshold_pct=float(self.high_usage_threshold_pct),
+            )
+        elif prev is not None:
+            analytics = prev.analytics
+        else:
+            analytics = None
+
         new_data = VeoliaData(
             summary=summary,
             bill_breakdown=bill_breakdown,
@@ -469,6 +522,7 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
             last_7d_gallons=last_7d_gal,
             last_30d_gallons=last_30d_gal,
             fetched_at_utc=datetime.now(timezone.utc),
+            analytics=analytics,
         )
         self._cached_data = new_data
         try:

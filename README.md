@@ -20,10 +20,11 @@ Because `mywater.veolia.us` AMI smart meters report hourly data with an upstream
   1. **Browser Session Cookies / Copy as cURL (Recommended when Cloudflare challenges headless logins)** — Sign in normally in your browser, paste a DevTools `Copy as cURL` command or `Cookie` header, and the integration automatically extracts cookies + User-Agent and persists rotated cookies.
   2. **Username & Password + Email/SMS OTP** — Submits the Drupal 11 login form and walks through Email/SMS delivery selection and OTP code entry directly inside Home Assistant's UI when Cloudflare allows direct login from your network.
   - If your session later expires, Home Assistant's built-in **Reauthenticate** banner prompts you to refresh credentials or cookies without losing entities or Energy Dashboard history.
-- **14 Sensors + 2 Diagnostic Buttons**
-  - Usage: `Current bill usage`, `Yesterday usage`, `Last 7 days usage`, `Last 30 days usage`, `Last billed usage`, `Meter register reading` (`CCF`, `total_increasing`)
+- **18 Sensors + 3 Alert Binary Sensors + 2 Diagnostic Buttons**
+  - Usage & Comparisons: `Current bill usage`, `Yesterday usage`, `Last 7 days usage`, `Last 30 days usage`, `7-day daily average`, `30-day daily average`, `Week-over-week usage change` (`%`), `Last billed usage`, `Meter register reading` (`CCF`, `total_increasing`)
+  - Leak Detection & Alerts (`binary_sensor`, configurable in **Options**): `Possible water leak` (flags 24+ consecutive non-zero AMI hours or 3 straight days `>= 30%` above your 30-day baseline), `High water usage` (yesterday `>= 50%` above trailing 30-day average), `Stale meter reading` (no new AMI reading in `48+` hours)
   - Billing: `Balance due`, `Payment due date`, `Last payment`, `Last bill consumption charge` (with `effective_rate_per_gallon` / `effective_rate_per_ccf` attributes), `Last bill base charge`, `Last bill fees and taxes`
-  - Diagnostics: `Latest meter reading time` (tracks upstream AMI lag), `Unread messages`, `Refresh water data` button, `Re-run full backfill` button, plus PII-redacted **Diagnostics** download.
+  - Diagnostics: `Session status`, `Latest meter reading time` (tracks upstream AMI lag), `Unread messages`, `Refresh water data` button, `Re-run full backfill` button, plus PII-redacted **Diagnostics** download.
 
 ---
 

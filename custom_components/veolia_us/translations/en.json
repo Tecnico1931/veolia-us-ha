@@ -82,7 +82,10 @@
           "scan_interval_hours": "Polling interval (hours)",
           "keepalive_minutes": "Session keep-alive ping interval (minutes, 0 = off)",
           "backfill_days": "Full backfill window (days)",
-          "import_cost_stats": "Also import estimated hourly water cost statistics (USD)"
+          "import_cost_stats": "Also import estimated hourly water cost statistics (USD)",
+          "leak_continuous_hours": "Continuous-flow leak threshold (hours > 0 gal, 0 = off)",
+          "high_usage_threshold_pct": "High daily usage spike threshold (% above 30-day average)",
+          "stale_reading_hours": "Stale meter reading alert threshold (hours)"
         }
       }
     }
@@ -100,6 +103,15 @@
       },
       "last_30_days_usage": {
         "name": "Last 30 days usage"
+      },
+      "daily_average_7d": {
+        "name": "7-day daily average"
+      },
+      "daily_average_30d": {
+        "name": "30-day daily average"
+      },
+      "week_over_week_change": {
+        "name": "Week-over-week usage change"
       },
       "meter_register": {
         "name": "Meter register reading"
@@ -138,6 +150,17 @@
           "expired": "Session expired",
           "cloudflare_blocked": "Cloudflare check required"
         }
+      }
+    },
+    "binary_sensor": {
+      "possible_leak": {
+        "name": "Possible water leak"
+      },
+      "high_usage_alert": {
+        "name": "High water usage"
+      },
+      "stale_reading_alert": {
+        "name": "Stale meter reading"
       }
     },
     "button": {

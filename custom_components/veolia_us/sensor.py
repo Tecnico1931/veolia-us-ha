@@ -12,7 +12,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory, UnitOfVolume
+from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfVolume
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -92,6 +92,62 @@ SENSORS: tuple[VeoliaUSSensorDescription, ...] = (
             data.last_30d_gallons, unit
         ),
         attrs_fn=lambda data, _: {"gallons": data.last_30d_gallons},
+    ),
+    VeoliaUSSensorDescription(
+        key="daily_average_7d",
+        translation_key="daily_average_7d",
+        icon="mdi:chart-line",
+        uses_volume_unit=True,
+        value_fn=lambda data, unit: (
+            gallons_to_configured_unit(data.analytics.daily_avg_7d_gallons, unit)
+            if data.analytics
+            else None
+        ),
+        attrs_fn=lambda data, _: (
+            {
+                "gallons": data.analytics.daily_avg_7d_gallons,
+                "days_counted": data.analytics.days_in_7d,
+            }
+            if data.analytics
+            else {}
+        ),
+    ),
+    VeoliaUSSensorDescription(
+        key="daily_average_30d",
+        translation_key="daily_average_30d",
+        icon="mdi:chart-line",
+        uses_volume_unit=True,
+        value_fn=lambda data, unit: (
+            gallons_to_configured_unit(data.analytics.daily_avg_30d_gallons, unit)
+            if data.analytics
+            else None
+        ),
+        attrs_fn=lambda data, _: (
+            {
+                "gallons": data.analytics.daily_avg_30d_gallons,
+                "days_counted": data.analytics.days_in_30d,
+            }
+            if data.analytics
+            else {}
+        ),
+    ),
+    VeoliaUSSensorDescription(
+        key="week_over_week_change",
+        translation_key="week_over_week_change",
+        icon="mdi:trending-up",
+        native_unit_of_measurement=PERCENTAGE,
+        value_fn=lambda data, _: (
+            data.analytics.week_over_week_change_pct if data.analytics else None
+        ),
+        attrs_fn=lambda data, _: (
+            {
+                "last_7d_gallons": data.last_7d_gallons,
+                "prior_7d_gallons": data.analytics.prior_7d_gallons,
+                "yesterday_vs_30d_avg_pct": data.analytics.yesterday_vs_30d_avg_pct,
+            }
+            if data.analytics
+            else {}
+        ),
     ),
     VeoliaUSSensorDescription(
         key="meter_register",

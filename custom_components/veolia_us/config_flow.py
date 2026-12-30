@@ -27,21 +27,30 @@ from .const import (
     CONF_AUTH_METHOD,
     CONF_BACKFILL_DAYS,
     CONF_COOKIES,
+    CONF_HIGH_USAGE_THRESHOLD_PCT,
     CONF_IMPORT_COST_STATS,
     CONF_KEEPALIVE_MINUTES,
+    CONF_LEAK_CONTINUOUS_HOURS,
     CONF_PASSWORD,
     CONF_SCAN_INTERVAL_HOURS,
+    CONF_STALE_READING_HOURS,
     CONF_UNIT,
     CONF_USER_AGENT,
     CONF_USERNAME,
     DEFAULT_BACKFILL_DAYS,
+    DEFAULT_HIGH_USAGE_THRESHOLD_PCT,
     DEFAULT_KEEPALIVE_MINUTES,
+    DEFAULT_LEAK_CONTINUOUS_HOURS,
     DEFAULT_SCAN_INTERVAL_HOURS,
+    DEFAULT_STALE_READING_HOURS,
     DEFAULT_UNIT,
     DEFAULT_USER_AGENT,
     DOMAIN,
     MAX_BACKFILL_DAYS,
+    MAX_HIGH_USAGE_THRESHOLD_PCT,
     MAX_KEEPALIVE_MINUTES,
+    MAX_LEAK_CONTINUOUS_HOURS,
+    MAX_STALE_READING_HOURS,
     UNIT_CCF,
     UNIT_GAL,
 )
@@ -556,6 +565,30 @@ class VeoliaUSOptionsFlow(config_entries.OptionsFlow):
                 self.config_entry.data.get(CONF_IMPORT_COST_STATS, False),
             )
         )
+        current_leak_hours = int(
+            self.config_entry.options.get(
+                CONF_LEAK_CONTINUOUS_HOURS,
+                self.config_entry.data.get(
+                    CONF_LEAK_CONTINUOUS_HOURS, DEFAULT_LEAK_CONTINUOUS_HOURS
+                ),
+            )
+        )
+        current_spike_pct = int(
+            self.config_entry.options.get(
+                CONF_HIGH_USAGE_THRESHOLD_PCT,
+                self.config_entry.data.get(
+                    CONF_HIGH_USAGE_THRESHOLD_PCT, DEFAULT_HIGH_USAGE_THRESHOLD_PCT
+                ),
+            )
+        )
+        current_stale_hours = int(
+            self.config_entry.options.get(
+                CONF_STALE_READING_HOURS,
+                self.config_entry.data.get(
+                    CONF_STALE_READING_HOURS, DEFAULT_STALE_READING_HOURS
+                ),
+            )
+        )
 
         schema = vol.Schema(
             {
@@ -578,6 +611,15 @@ class VeoliaUSOptionsFlow(config_entries.OptionsFlow):
                     vol.Coerce(int), vol.Range(min=7, max=MAX_BACKFILL_DAYS)
                 ),
                 vol.Required(CONF_IMPORT_COST_STATS, default=current_cost): bool,
+                vol.Required(CONF_LEAK_CONTINUOUS_HOURS, default=current_leak_hours): vol.All(
+                    vol.Coerce(int), vol.Range(min=0, max=MAX_LEAK_CONTINUOUS_HOURS)
+                ),
+                vol.Required(CONF_HIGH_USAGE_THRESHOLD_PCT, default=current_spike_pct): vol.All(
+                    vol.Coerce(int), vol.Range(min=10, max=MAX_HIGH_USAGE_THRESHOLD_PCT)
+                ),
+                vol.Required(CONF_STALE_READING_HOURS, default=current_stale_hours): vol.All(
+                    vol.Coerce(int), vol.Range(min=24, max=MAX_STALE_READING_HOURS)
+                ),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

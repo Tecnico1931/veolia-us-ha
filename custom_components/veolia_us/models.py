@@ -3,6 +3,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .analytics import UsageAnalytics
 
 
 @dataclass(frozen=True)
@@ -128,6 +132,7 @@ class VeoliaData:
     last_7d_gallons: float | None = None
     last_30d_gallons: float | None = None
     fetched_at_utc: datetime | None = None
+    analytics: UsageAnalytics | None = None
 
     def to_cache_dict(self) -> dict[str, object]:
         """Serialize lightweight sensor snapshot (no credentials or raw arrays) for HA Store."""
@@ -188,6 +193,7 @@ class VeoliaData:
             "fetched_at_utc": (
                 self.fetched_at_utc.isoformat() if self.fetched_at_utc else None
             ),
+            "analytics": self.analytics.to_cache_dict() if self.analytics else None,
         }
 
     @classmethod
@@ -262,6 +268,8 @@ class VeoliaData:
                 billed_gallons=b_raw.get("billed_gallons"),  # type: ignore[arg-type]
             )
 
+        from .analytics import UsageAnalytics
+
         return cls(
             summary=summary,
             bill_breakdown=bill,
@@ -271,4 +279,5 @@ class VeoliaData:
             last_7d_gallons=payload.get("last_7d_gallons"),  # type: ignore[arg-type]
             last_30d_gallons=payload.get("last_30d_gallons"),  # type: ignore[arg-type]
             fetched_at_utc=_parse_dt(payload.get("fetched_at_utc")),
+            analytics=UsageAnalytics.from_cache_dict(payload.get("analytics")),
         )
