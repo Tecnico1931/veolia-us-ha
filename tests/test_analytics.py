@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import unittest
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from custom_components.veolia_us.analytics import (
     UsageAnalytics,
     analyze_continuous_flow,
     compute_usage_analytics,
+    extract_active_days_from_history,
 )
 from custom_components.veolia_us.models import AccountSummary, DailyUsagePoint, HourlyUsagePoint, VeoliaData
 
@@ -154,6 +156,7 @@ class TestUsageAnalytics(unittest.TestCase):
             possible_leak=False,
             leak_reason=None,
             high_usage_alert=False,
+            excluded_days={"2026-12-27": ["sensor.washer_cycles"]},
         )
         snap = VeoliaData(
             summary=AccountSummary(account_id="1234567890"),
@@ -163,6 +166,77 @@ class TestUsageAnalytics(unittest.TestCase):
         self.assertIsNotNone(restored)
         assert restored is not None
         self.assertEqual(restored.analytics, analytics)
+
+    def test_extract_active_days_handles_counters_durations_and_booleans(self) -> None:
+        ny = ZoneInfo("America/New_York")
+        history = {
+            # Monotonic counter: baseline 46 on Dec 24, increments to 47 on Dec 25, stays 47 on Dec 26
+            "sensor.washer_cycles": [
+                (datetime(2026, 12, 24, 17, 0, tzinfo=timezone.utc), "46"),
+                (datetime(2026, 12, 25, 13, 10, tzinfo=timezone.utc), "47"),
+                (datetime(2026, 12, 26, 15, 0, tzinfo=timezone.utc), "47"),
+            ],
+            # Daily duration sensor: 0 -> 1800 on Dec 27 -> 0 on Dec 28
+            "sensor.santos_daily_active_watering_time": [
+                (datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc), "0.0"),
+                (datetime(2026, 12, 27, 12, 0, tzinfo=timezone.utc), "1800.0"),
+                (datetime(2026, 12, 28, 5, 0, tzinfo=timezone.utc), "0.0"),
+            ],
+            # Binary / valve state: on/open on Dec 28
+            "binary_sensor.back_yard_watering": [
+                (datetime(2026, 12, 28, 11, 0, tzinfo=timezone.utc), "off"),
+                (datetime(2026, 12, 28, 11, 15, tzinfo=timezone.utc), "on"),
+                (datetime(2026, 12, 28, 11, 45, tzinfo=timezone.utc), "off"),
+            ],
+        }
+        active = extract_active_days_from_history(history, ny)
+        self.assertNotIn(date(2026, 12, 24), active)
+        self.assertEqual(active[date(2026, 12, 25)], ["sensor.washer_cycles"])
+        self.assertNotIn(date(2026, 12, 26), active)
+        self.assertEqual(
+            active[date(2026, 12, 27)], ["sensor.santos_daily_active_watering_time"]
+        )
+        self.assertEqual(
+            active[date(2026, 12, 28)], ["binary_sensor.back_yard_watering"]
+        )
+
+    def test_exclusion_entities_suppress_elevated_and_spike_but_never_continuous_flow(
+        self,
+    ) -> None:
+        today = date(2026, 12, 29)
+        # 20 baseline days at 100 gal; last 3 days at 160 gal (+60%)
+        vals = {d: 100.0 for d in range(4, 24)}
+        vals[3] = 160.0
+        vals[2] = 160.0
+        vals[1] = 160.0
+
+        excluded = {
+            date(2026, 12, 28): ["sensor.washer_cycles"],
+        }
+        analytics = compute_usage_analytics(
+            _daily_series(today, vals),
+            [],
+            today,
+            excluded_days=excluded,
+        )
+        self.assertFalse(analytics.possible_leak)
+        self.assertFalse(analytics.high_usage_alert)
+        self.assertEqual(
+            analytics.excluded_days, {"2026-12-28": ["sensor.washer_cycles"]}
+        )
+
+        # Continuous 24h flow MUST still trigger possible_leak even when yesterday had laundry
+        end_utc = datetime(2026, 12, 28, 23, 0, tzinfo=timezone.utc)
+        hourly = _hourly_series(end_utc, [2.0] * 24)
+        leak_analytics = compute_usage_analytics(
+            _daily_series(today, vals),
+            hourly,
+            today,
+            leak_continuous_hours=24,
+            excluded_days=excluded,
+        )
+        self.assertTrue(leak_analytics.possible_leak)
+        self.assertEqual(leak_analytics.leak_reason, "continuous_flow")
 
 
 if __name__ == "__main__":

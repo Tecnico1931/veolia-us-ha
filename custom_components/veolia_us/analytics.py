@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, tzinfo
 from typing import Iterable
 
 from .const import (
@@ -35,6 +35,7 @@ class UsageAnalytics:
     possible_leak: bool | None = None
     leak_reason: str | None = None
     high_usage_alert: bool | None = None
+    excluded_days: dict[str, list[str]] = field(default_factory=dict)
 
     def to_cache_dict(self) -> dict[str, object]:
         return {
@@ -52,12 +53,19 @@ class UsageAnalytics:
             "possible_leak": self.possible_leak,
             "leak_reason": self.leak_reason,
             "high_usage_alert": self.high_usage_alert,
+            "excluded_days": self.excluded_days,
         }
 
     @classmethod
     def from_cache_dict(cls, raw: object) -> UsageAnalytics | None:
         if not isinstance(raw, dict):
             return None
+        raw_excluded = raw.get("excluded_days")
+        excluded: dict[str, list[str]] = {}
+        if isinstance(raw_excluded, dict):
+            for k, v in raw_excluded.items():
+                if isinstance(k, str) and isinstance(v, list):
+                    excluded[k] = [str(item) for item in v]
         return cls(
             daily_avg_7d_gallons=raw.get("daily_avg_7d_gallons"),  # type: ignore[arg-type]
             days_in_7d=int(raw.get("days_in_7d") or 0),
@@ -73,7 +81,65 @@ class UsageAnalytics:
             possible_leak=raw.get("possible_leak"),  # type: ignore[arg-type]
             leak_reason=raw.get("leak_reason"),  # type: ignore[arg-type]
             high_usage_alert=raw.get("high_usage_alert"),  # type: ignore[arg-type]
+            excluded_days=excluded,
         )
+
+
+ACTIVE_ENTITY_STATES: frozenset[str] = frozenset(
+    {
+        "on",
+        "open",
+        "opening",
+        "running",
+        "rinsing",
+        "spinning",
+        "washing",
+        "watering",
+        "active",
+        "true",
+    }
+)
+
+
+def extract_active_days_from_history(
+    history_by_entity: dict[str, list[tuple[datetime, str]]],
+    local_tz: tzinfo,
+) -> dict[date, list[str]]:
+    """Identify local calendar days when configured appliance/irrigation entities were active.
+
+    - Boolean / valve / running-status entities: active on any day they entered an active state
+      (e.g. `on`, `open`, `running`, `rinsing`, `watering`).
+    - Numeric sensors (e.g. washer cycle counters or daily watering duration): active on any day
+      the numeric value strictly increased compared to the previous recorded state.
+    """
+    active_by_day: dict[date, set[str]] = defaultdict(set)
+
+    for entity_id, samples in history_by_entity.items():
+        if not samples:
+            continue
+        ordered = sorted(samples, key=lambda item: item[0])
+        prev_num: float | None = None
+        for ts, raw_state in ordered:
+            state_str = (raw_state or "").strip().lower()
+            if state_str in ("", "unknown", "unavailable", "none"):
+                continue
+
+            local_day = ts.astimezone(local_tz).date()
+
+            if state_str in ACTIVE_ENTITY_STATES:
+                active_by_day[local_day].add(entity_id)
+                continue
+
+            try:
+                num_val = float(state_str)
+            except ValueError:
+                continue
+
+            if prev_num is not None and num_val > prev_num:
+                active_by_day[local_day].add(entity_id)
+            prev_num = num_val
+
+    return {day: sorted(entities) for day, entities in active_by_day.items()}
 
 
 def analyze_continuous_flow(
@@ -125,8 +191,15 @@ def compute_usage_analytics(
     leak_elevated_pct: float = DEFAULT_LEAK_ELEVATED_PCT,
     leak_elevated_days: int = DEFAULT_LEAK_ELEVATED_DAYS,
     high_usage_threshold_pct: float = DEFAULT_HIGH_USAGE_THRESHOLD_PCT,
+    excluded_days: dict[date, list[str]] | None = None,
 ) -> UsageAnalytics:
-    """Compute averages, week-over-week comparison, spike alert, and leak detection."""
+    """Compute averages, week-over-week comparison, spike alert, and leak detection.
+
+    Days present in `excluded_days` (e.g. laundry or sprinkler activity) suppress
+    daily elevated-usage / spike alerts for those days, while 24h+ continuous-flow
+    leak detection is never suppressed.
+    """
+    excluded = excluded_days or {}
     valid_by_day: dict[date, float] = {}
     for pt in daily_points:
         if pt.data_flag.upper() == FLAG_NO_DATA:
@@ -171,7 +244,10 @@ def compute_usage_analytics(
         yesterday_vs_avg_pct = round(
             ((yesterday_gal - baseline_avg) / baseline_avg) * 100.0, 1
         )
-        high_usage_alert = yesterday_vs_avg_pct >= high_usage_threshold_pct
+        if yesterday in excluded:
+            high_usage_alert = False
+        else:
+            high_usage_alert = yesterday_vs_avg_pct >= high_usage_threshold_pct
 
     # Leak signal 1: continuous non-zero hourly flow (running toilet / pipe leak)
     consec_hours, min_gph, valid_hour_count = analyze_continuous_flow(hourly_points)
@@ -195,6 +271,10 @@ def compute_usage_analytics(
 
     elevated_leak = False
     elevated_evaluable = False
+    relevant_excluded: dict[str, list[str]] = {}
+    if yesterday in excluded:
+        relevant_excluded[yesterday.isoformat()] = list(excluded[yesterday])
+
     if elevated_baseline_avg is not None and leak_elevated_days > 0:
         threshold_gal = elevated_baseline_avg * (1.0 + leak_elevated_pct / 100.0)
         recent_days = [
@@ -203,6 +283,9 @@ def compute_usage_analytics(
         if all(d in valid_by_day for d in recent_days):
             elevated_evaluable = True
             for d in recent_days:
+                if d in excluded:
+                    relevant_excluded[d.isoformat()] = list(excluded[d])
+                    break
                 if valid_by_day[d] >= threshold_gal:
                     elevated_days += 1
                 else:
@@ -244,4 +327,5 @@ def compute_usage_analytics(
         possible_leak=possible_leak,
         leak_reason=leak_reason,
         high_usage_alert=high_usage_alert,
+        excluded_days=relevant_excluded,
     )

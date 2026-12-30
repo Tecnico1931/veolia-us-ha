@@ -27,6 +27,7 @@ from .const import (
     CONF_AUTH_METHOD,
     CONF_BACKFILL_DAYS,
     CONF_COOKIES,
+    CONF_EXCLUSION_ENTITIES,
     CONF_HIGH_USAGE_THRESHOLD_PCT,
     CONF_IMPORT_COST_STATS,
     CONF_KEEPALIVE_MINUTES,
@@ -589,6 +590,12 @@ class VeoliaUSOptionsFlow(config_entries.OptionsFlow):
                 ),
             )
         )
+        current_exclusions = list(
+            self.config_entry.options.get(
+                CONF_EXCLUSION_ENTITIES,
+                self.config_entry.data.get(CONF_EXCLUSION_ENTITIES, []),
+            )
+        )
 
         schema = vol.Schema(
             {
@@ -619,6 +626,14 @@ class VeoliaUSOptionsFlow(config_entries.OptionsFlow):
                 ),
                 vol.Required(CONF_STALE_READING_HOURS, default=current_stale_hours): vol.All(
                     vol.Coerce(int), vol.Range(min=24, max=MAX_STALE_READING_HOURS)
+                ),
+                vol.Optional(
+                    CONF_EXCLUSION_ENTITIES, default=current_exclusions
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(
+                        multiple=True,
+                        domain=["sensor", "binary_sensor", "switch", "valve", "input_boolean"],
+                    )
                 ),
             }
         )

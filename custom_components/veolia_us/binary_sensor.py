@@ -90,6 +90,8 @@ class VeoliaUSPossibleLeakBinarySensor(_VeoliaUSBaseBinarySensor):
             "elevated_days_threshold": DEFAULT_LEAK_ELEVATED_DAYS,
             "elevated_pct_threshold": DEFAULT_LEAK_ELEVATED_PCT,
             "baseline_30d_daily_avg_gal": a.baseline_30d_daily_avg_gallons,
+            "excluded_days": a.excluded_days,
+            "exclusion_entities": self.coordinator.exclusion_entities,
         }
 
 
@@ -119,6 +121,8 @@ class VeoliaUSHighUsageBinarySensor(_VeoliaUSBaseBinarySensor):
             "baseline_30d_daily_avg_gal": a.baseline_30d_daily_avg_gallons,
             "percent_vs_30d_avg": a.yesterday_vs_30d_avg_pct,
             "threshold_pct": self.coordinator.high_usage_threshold_pct,
+            "excluded_days": a.excluded_days,
+            "exclusion_entities": self.coordinator.exclusion_entities,
         }
 
 

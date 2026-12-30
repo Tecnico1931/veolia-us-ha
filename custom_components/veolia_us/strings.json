@@ -85,7 +85,8 @@
           "import_cost_stats": "Also import estimated hourly water cost statistics (USD)",
           "leak_continuous_hours": "Continuous-flow leak threshold (hours > 0 gal, 0 = off)",
           "high_usage_threshold_pct": "High daily usage spike threshold (% above 30-day average)",
-          "stale_reading_hours": "Stale meter reading alert threshold (hours)"
+          "stale_reading_hours": "Stale meter reading alert threshold (hours)",
+          "exclusion_entities": "Appliance / irrigation entities that explain high daily usage (e.g. washer cycles, sprinklers)"
         }
       }
     }

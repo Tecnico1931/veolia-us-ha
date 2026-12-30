@@ -13,7 +13,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .analytics import compute_usage_analytics
+from .analytics import compute_usage_analytics, extract_active_days_from_history
 from .client import (
     VeoliaAuthError,
     VeoliaCloudflareError,
@@ -28,6 +28,7 @@ from .const import (
     CONF_AUTH_METHOD,
     CONF_BACKFILL_DAYS,
     CONF_COOKIES,
+    CONF_EXCLUSION_ENTITIES,
     CONF_HIGH_USAGE_THRESHOLD_PCT,
     CONF_IMPORT_COST_STATS,
     CONF_KEEPALIVE_MINUTES,
@@ -165,6 +166,16 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
                 ),
             )
         )
+
+    @property
+    def exclusion_entities(self) -> list[str]:
+        raw = self.entry.options.get(
+            CONF_EXCLUSION_ENTITIES,
+            self.entry.data.get(CONF_EXCLUSION_ENTITIES, []),
+        )
+        if not isinstance(raw, (list, tuple)):
+            return []
+        return [str(eid).strip() for eid in raw if str(eid).strip()]
 
     @property
     def effective_keepalive_seconds(self) -> int | None:
@@ -499,12 +510,18 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
             yesterday_gal, last_7d_gal, last_30d_gal = None, None, None
 
         if daily_succeeded or hourly_succeeded:
+            excluded_days = await self._async_fetch_exclusion_active_days(
+                today_local - timedelta(days=4),
+                now_local,
+                tz,
+            )
             analytics = compute_usage_analytics(
                 daily_points if daily_succeeded else (prev.daily_points if prev else []),
                 hourly_points if hourly_succeeded else (prev.hourly_points if prev else []),
                 today_local,
                 leak_continuous_hours=self.leak_continuous_hours,
                 high_usage_threshold_pct=float(self.high_usage_threshold_pct),
+                excluded_days=excluded_days,
             )
         elif prev is not None:
             analytics = prev.analytics
@@ -542,6 +559,63 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
             changed = self.hass.config_entries.async_update_entry(self.entry, data=new_data)
             if changed is False:
                 self._suppress_next_reload = False
+
+    async def _async_fetch_exclusion_active_days(
+        self,
+        start_local_date: date,
+        now_local: datetime,
+        tz: ZoneInfo | timezone,
+    ) -> dict[date, list[str]]:
+        """Query HA Recorder for days when configured appliance/irrigation entities were active."""
+        entity_ids = self.exclusion_entities
+        if not entity_ids:
+            return {}
+        try:
+            from homeassistant.components.recorder import get_instance
+            from homeassistant.components.recorder.history import (
+                state_changes_during_period,
+            )
+
+            # Start 1 day earlier so monotonic counters (e.g. washer cycles) have a baseline value
+            start_utc = datetime(
+                start_local_date.year,
+                start_local_date.month,
+                start_local_date.day,
+                tzinfo=tz,
+            ).astimezone(timezone.utc) - timedelta(days=1)
+            end_utc = now_local.astimezone(timezone.utc)
+
+            history_by_entity: dict[str, list[tuple[datetime, str]]] = {}
+            rec = get_instance(self.hass)
+            for eid in entity_ids:
+                states_map = await rec.async_add_executor_job(
+                    state_changes_during_period,
+                    self.hass,
+                    start_utc,
+                    end_utc,
+                    eid,
+                    True,   # no_attributes
+                    False,  # descending
+                    None,   # limit
+                    True,   # include_start_time_state
+                )
+                rows = states_map.get(eid, []) if isinstance(states_map, dict) else []
+                samples: list[tuple[datetime, str]] = []
+                for st in rows:
+                    ts = getattr(st, "last_changed", None) or getattr(st, "last_updated", None)
+                    val = getattr(st, "state", None)
+                    if ts is not None and val is not None:
+                        samples.append((ts, str(val)))
+                history_by_entity[eid] = samples
+
+            return extract_active_days_from_history(history_by_entity, tz)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug(
+                "Could not inspect Recorder history for exclusion entities %s: %s",
+                entity_ids,
+                err,
+            )
+            return {}
 
 
 def compute_hourly_fetch_start(
