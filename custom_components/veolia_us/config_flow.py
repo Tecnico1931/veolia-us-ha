@@ -26,6 +26,7 @@ from .const import (
     CONF_ACCOUNT_LABEL,
     CONF_AUTH_METHOD,
     CONF_BACKFILL_DAYS,
+    CONF_BROWSER_SYNC_ONLY,
     CONF_COOKIES,
     CONF_EXCLUSION_ENTITIES,
     CONF_HIGH_USAGE_THRESHOLD_PCT,
@@ -596,6 +597,12 @@ class VeoliaUSOptionsFlow(config_entries.OptionsFlow):
                 self.config_entry.data.get(CONF_EXCLUSION_ENTITIES, []),
             )
         )
+        current_browser_sync_only = bool(
+            self.config_entry.options.get(
+                CONF_BROWSER_SYNC_ONLY,
+                self.config_entry.data.get(CONF_BROWSER_SYNC_ONLY, False),
+            )
+        )
 
         schema = vol.Schema(
             {
@@ -608,6 +615,9 @@ class VeoliaUSOptionsFlow(config_entries.OptionsFlow):
                         mode=selector.SelectSelectorMode.DROPDOWN,
                     )
                 ),
+                vol.Required(
+                    CONF_BROWSER_SYNC_ONLY, default=current_browser_sync_only
+                ): bool,
                 vol.Required(CONF_SCAN_INTERVAL_HOURS, default=current_interval): vol.All(
                     vol.Coerce(int), vol.Range(min=1, max=24)
                 ),

@@ -79,6 +79,7 @@
         "description": "Adjust display units, polling frequency, historical backfill window, and optional estimated water cost statistics.",
         "data": {
           "unit": "Preferred volume unit",
+          "browser_sync_only": "Browser Sync only (disable direct Home Assistant polling to avoid Cloudflare 403 errors)",
           "scan_interval_hours": "Polling interval (hours)",
           "keepalive_minutes": "Session keep-alive ping interval (minutes, 0 = off)",
           "backfill_days": "Full backfill window (days)",
@@ -176,7 +177,7 @@
   "issues": {
     "session_expired": {
       "title": "Veolia Water ({account}) session needs refresh",
-      "description": "The mywater.veolia.us portal session expired ({reason}). Your sensors are showing their last known values and no Energy Dashboard history will be lost. Sign in at {portal_url} and click 'Push Cookies to Home Assistant' in the Veolia Cookie Helper extension (or call veolia_us.update_session) to resume syncing."
+      "description": "The mywater.veolia.us portal session expired ({reason}). Your sensors are showing their last known values and no Energy Dashboard history will be lost. Sign in at {portal_url} and click 'Sync Data to HA' (recommended when Cloudflare blocks direct polling) or 'Push Cookies' in the Veolia browser extension. You can also enable 'Browser Sync only' in Configure -> Options to disable direct polling."
     }
   },
   "services": {

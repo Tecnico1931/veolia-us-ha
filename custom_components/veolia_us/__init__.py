@@ -242,11 +242,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = VeoliaUSCoordinator(hass, entry)
     try:
         await coordinator.async_load_cached_data()
-        await coordinator.async_config_entry_first_refresh()
+        if coordinator.browser_sync_only:
+            coordinator._mark_session_connected()  # noqa: SLF001
+            if coordinator.data is not None:
+                coordinator.async_set_updated_data(coordinator.data)
+            else:
+                await coordinator.async_config_entry_first_refresh()
+        elif coordinator.has_fresh_cached_data() and coordinator.data is not None:
+            _LOGGER.debug(
+                "Using fresh cached Veolia snapshot on startup for account %s "
+                "(skipping immediate portal poll)",
+                coordinator.account_id[-4:],
+            )
+            coordinator._mark_session_connected()  # noqa: SLF001
+            coordinator.async_set_updated_data(coordinator.data)
+        else:
+            await coordinator.async_config_entry_first_refresh()
     except Exception:
         await coordinator.async_shutdown()
         raise
-    if coordinator.session_status == SESSION_CONNECTED:
+    if not coordinator.browser_sync_only and coordinator.session_status == SESSION_CONNECTED:
         autologout_s = (
             coordinator.data.summary.autologout_timeout_seconds
             if coordinator.data and coordinator.data.summary

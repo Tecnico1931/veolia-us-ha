@@ -48,6 +48,7 @@ CONF_LEAK_CONTINUOUS_HOURS = "leak_continuous_hours"
 CONF_HIGH_USAGE_THRESHOLD_PCT = "high_usage_threshold_pct"
 CONF_STALE_READING_HOURS = "stale_reading_hours"
 CONF_EXCLUSION_ENTITIES = "exclusion_entities"
+CONF_BROWSER_SYNC_ONLY = "browser_sync_only"
 
 # Unit choices
 UNIT_GAL = "GAL"

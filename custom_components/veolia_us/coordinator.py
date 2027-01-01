@@ -27,6 +27,7 @@ from .const import (
     CONF_ACCOUNT_LABEL,
     CONF_AUTH_METHOD,
     CONF_BACKFILL_DAYS,
+    CONF_BROWSER_SYNC_ONLY,
     CONF_COOKIES,
     CONF_EXCLUSION_ENTITIES,
     CONF_HIGH_USAGE_THRESHOLD_PCT,
@@ -94,6 +95,7 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
                 entry.data.get(CONF_SCAN_INTERVAL_HOURS, DEFAULT_SCAN_INTERVAL_HOURS),
             )
         )
+        self._scan_interval_hours = max(1, scan_hours)
 
         self.client = VeoliaUSClient(
             cookies=dict(entry.data.get(CONF_COOKIES, {})),
@@ -106,7 +108,9 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
             hass,
             _LOGGER,
             name=f"{DOMAIN}_{self.account_id[-4:]}",
-            update_interval=timedelta(hours=max(1, scan_hours)),
+            update_interval=(
+                None if self.browser_sync_only else timedelta(hours=self._scan_interval_hours)
+            ),
         )
 
     @property
@@ -182,6 +186,24 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
         if not isinstance(raw, (list, tuple)):
             return []
         return [str(eid).strip() for eid in raw if str(eid).strip()]
+
+    @property
+    def browser_sync_only(self) -> bool:
+        return bool(
+            self.entry.options.get(
+                CONF_BROWSER_SYNC_ONLY,
+                self.entry.data.get(CONF_BROWSER_SYNC_ONLY, False),
+            )
+        )
+
+    def has_fresh_cached_data(self, now_utc: datetime | None = None) -> bool:
+        """Return True if cached data is newer than the configured scan interval."""
+        snapshot = self._cached_data or self.data
+        if snapshot is None or snapshot.fetched_at_utc is None:
+            return False
+        ref = now_utc or datetime.now(timezone.utc)
+        age = ref - snapshot.fetched_at_utc
+        return age < timedelta(hours=self._scan_interval_hours)
 
     @property
     def effective_keepalive_seconds(self) -> int | None:
@@ -281,6 +303,9 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
 
     def start_keepalive(self, autologout_timeout_seconds: int | None = None) -> None:
         """Schedule periodic session + drupal/autologout keep-alive pings."""
+        if self.browser_sync_only:
+            self.stop_keepalive()
+            return
         minutes = self.keepalive_minutes
         if minutes <= 0:
             self.stop_keepalive()
@@ -527,6 +552,19 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
             return timezone.utc
 
     async def _async_update_data(self) -> VeoliaData:
+        if self.browser_sync_only:
+            self.stop_keepalive()
+            self._mark_session_connected()
+            fallback = self.data or self._cached_data
+            if fallback is not None:
+                return fallback
+            return VeoliaData(
+                summary=AccountSummary(
+                    account_id=self.account_id,
+                    account_label=self.account_label,
+                )
+            )
+
         tz = self._local_tz()
         now_local = datetime.now(tz)
         today_local = now_local.date()
