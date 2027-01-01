@@ -1,6 +1,7 @@
 const api = globalThis.browser ?? globalThis.chrome;
-const PORTAL_URL = "https://mywater.veolia.us/account-summary";
-const STORAGE_KEYS = ["haUrl", "haToken", "accountId", "autoSync", "lastSyncAt", "lastSyncError"];
+const PORTAL_BASE = "https://mywater.veolia.us";
+const PORTAL_URL = `${PORTAL_BASE}/account-summary`;
+const STORAGE_KEYS = ["haUrl", "haToken", "accountId", "autoSync", "syncDays", "lastSyncAt", "lastSyncError"];
 
 let currentCookies = [];
 
@@ -79,6 +80,7 @@ async function loadCookies() {
   const copyCurlBtn = document.getElementById("copy-curl-btn");
   const copyHeaderBtn = document.getElementById("copy-header-btn");
   const pushBtn = document.getElementById("push-ha-btn");
+  const syncDataBtn = document.getElementById("sync-data-btn");
 
   if (hasDrupalSession) {
     badge.textContent = "Session Ready";
@@ -88,6 +90,7 @@ async function loadCookies() {
     copyCurlBtn.disabled = false;
     copyHeaderBtn.disabled = false;
     pushBtn.disabled = false;
+    syncDataBtn.disabled = false;
   } else if (names.length > 0) {
     badge.textContent = "Not Signed In";
     badge.className = "badge badge-warn";
@@ -95,6 +98,7 @@ async function loadCookies() {
     copyCurlBtn.disabled = false;
     copyHeaderBtn.disabled = false;
     pushBtn.disabled = true;
+    syncDataBtn.disabled = true;
   } else {
     badge.textContent = "No Cookies";
     badge.className = "badge badge-warn";
@@ -102,6 +106,7 @@ async function loadCookies() {
     copyCurlBtn.disabled = true;
     copyHeaderBtn.disabled = true;
     pushBtn.disabled = true;
+    syncDataBtn.disabled = true;
   }
 }
 
@@ -110,8 +115,200 @@ async function saveSettings() {
   const haToken = document.getElementById("ha-token").value.trim();
   const accountId = document.getElementById("account-id").value.trim();
   const autoSync = document.getElementById("auto-sync").checked;
-  await api.storage.local.set({ haUrl, haToken, accountId, autoSync });
-  return { haUrl, haToken, accountId, autoSync };
+  const syncDays = Number(document.getElementById("sync-days").value || 14);
+  await api.storage.local.set({ haUrl, haToken, accountId, autoSync, syncDays });
+  return { haUrl, haToken, accountId, autoSync, syncDays };
+}
+
+function formatYmd(dt) {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function addDays(dt, delta) {
+  const copy = new Date(dt.getTime());
+  copy.setDate(copy.getDate() + delta);
+  return copy;
+}
+
+function extractAccountIdFromHtml(html) {
+  const m = html.match(/\/(?:water-usage|account-summary|account)\/(\d{8,14})\b/);
+  return m ? m[1] : "";
+}
+
+function extractBillIdFromHtml(html) {
+  const m = html.match(/\/account\/\d{8,14}\/bill\/(\d+)/);
+  return m ? m[1] : "";
+}
+
+async function fetchPortalText(url) {
+  const resp = await fetch(url, { credentials: "include" });
+  if (!resp.ok) {
+    throw new Error(`Portal returned HTTP ${resp.status} for ${new URL(url).pathname}`);
+  }
+  return resp.text();
+}
+
+async function syncDataToHomeAssistant() {
+  setFeedback("");
+  const haUrl = normalizeHaUrl(document.getElementById("ha-url").value);
+  const haToken = document.getElementById("ha-token").value.trim();
+  const configuredAccountId = document.getElementById("account-id").value.trim();
+  const syncDays = Math.max(7, Math.min(90, Number(document.getElementById("sync-days").value || 14)));
+
+  if (!haUrl) {
+    setFeedback("Enter a valid Home Assistant URL (e.g. https://ha.example.com).", "err");
+    return;
+  }
+  if (!haToken) {
+    setFeedback("Enter a Home Assistant Long-Lived Access Token.", "err");
+    return;
+  }
+  if (!currentCookies.length) {
+    setFeedback("No mywater.veolia.us cookies found. Sign in first.", "err");
+    return;
+  }
+
+  const granted = await requestHostPermission(haUrl);
+  if (!granted) {
+    setFeedback("Permission to contact your Home Assistant URL was denied.", "err");
+    return;
+  }
+
+  await saveSettings();
+
+  const btn = document.getElementById("sync-data-btn");
+  const pushBtn = document.getElementById("push-ha-btn");
+  btn.disabled = true;
+  pushBtn.disabled = true;
+  btn.textContent = "Syncing…";
+
+  try {
+    setFeedback("Fetching account summary from mywater.veolia.us…");
+    const summaryUrl = configuredAccountId
+      ? `${PORTAL_BASE}/account-summary/${configuredAccountId}`
+      : PORTAL_URL;
+    const summaryHtml = await fetchPortalText(summaryUrl);
+    if (summaryHtml.includes('id="user-login-form"') || summaryHtml.includes("Just a moment...")) {
+      setFeedback("Portal session expired — reload mywater.veolia.us and sign in first.", "err");
+      return;
+    }
+
+    const acctId = configuredAccountId || extractAccountIdFromHtml(summaryHtml);
+    if (!acctId) {
+      setFeedback("Could not detect Veolia account ID from page. Enter your 10-digit Account ID above.", "err");
+      return;
+    }
+
+    let billHtml = null;
+    const billId = extractBillIdFromHtml(summaryHtml);
+    if (billId) {
+      try {
+        billHtml = await fetchPortalText(`${PORTAL_BASE}/account/${acctId}/bill/${billId}`);
+      } catch {
+        // optional
+      }
+    }
+
+    let unreadText = null;
+    try {
+      unreadText = await fetchPortalText(`${PORTAL_BASE}/message-center/unread-count`);
+    } catch {
+      // optional
+    }
+
+    const today = new Date();
+    const hourlyChunks = [];
+    let chunkEnd = new Date(today.getTime());
+    const earliest = addDays(today, -syncDays);
+    let chunkIndex = 0;
+
+    while (chunkEnd >= earliest) {
+      chunkIndex += 1;
+      const chunkStart = addDays(chunkEnd, -29) < earliest ? earliest : addDays(chunkEnd, -29);
+      setFeedback(`Fetching hourly CSV chunk ${chunkIndex} (${formatYmd(chunkStart)} → ${formatYmd(chunkEnd)})…`);
+      try {
+        const csvText = await fetchPortalText(
+          `${PORTAL_BASE}/cp-vna-suez-water-usage/csv/${acctId}/${formatYmd(chunkStart)}/${formatYmd(chunkEnd)}/HOURLY/GAL`
+        );
+        if (csvText && !csvText.trimStart().startsWith("<")) {
+          hourlyChunks.push(csvText);
+        }
+      } catch {
+        // continue with remaining chunks
+      }
+      chunkEnd = addDays(chunkStart, -1);
+    }
+
+    setFeedback("Fetching 35-day daily summary CSV…");
+    let dailyCsv = null;
+    try {
+      const dText = await fetchPortalText(
+        `${PORTAL_BASE}/cp-vna-suez-water-usage/csv/${acctId}/${formatYmd(addDays(today, -35))}/${formatYmd(today)}/DAILY/GAL`
+      );
+      if (dText && !dText.trimStart().startsWith("<")) {
+        dailyCsv = dText;
+      }
+    } catch {
+      // optional
+    }
+
+    setFeedback("Uploading data to Home Assistant…");
+    const payload = {
+      account_id: acctId,
+      account_summary_html: summaryHtml,
+    };
+    if (billHtml) payload.bill_detail_html = billHtml;
+    if (unreadText !== null) payload.unread_messages = unreadText;
+    if (hourlyChunks.length > 0) payload.hourly_csv = hourlyChunks;
+    if (dailyCsv) payload.daily_csv = dailyCsv;
+
+    const resp = await fetch(`${haUrl}/api/services/veolia_us/import_data`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${haToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (!resp.ok) {
+      let detail = `HTTP ${resp.status}`;
+      if (resp.status === 401) {
+        detail = "401 Unauthorized — check your Long-Lived Access Token.";
+      } else if (resp.status === 400 || resp.status === 404) {
+        detail = `HTTP ${resp.status} — make sure Veolia Water US v0.7.0+ is installed & restarted in Home Assistant.`;
+      } else {
+        try {
+          const body = await resp.text();
+          if (body) detail += `: ${body.slice(0, 140)}`;
+        } catch {
+          // ignore
+        }
+      }
+      setFeedback(detail, "err");
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    await api.storage.local.set({
+      lastSyncAt: nowIso,
+      lastSyncError: "",
+    });
+    updateLastSyncText(nowIso);
+    setFeedback(
+      `Synced data to Home Assistant (${hourlyChunks.length} hourly chunk${hourlyChunks.length === 1 ? "" : "s"}${dailyCsv ? " + daily CSV" : ""})!`,
+      "ok"
+    );
+  } catch (err) {
+    setFeedback(`Sync error: ${err.message || err}`, "err");
+  } finally {
+    btn.disabled = false;
+    pushBtn.disabled = false;
+    btn.textContent = "Sync Data to HA";
+  }
 }
 
 function requestHostPermission(haUrl) {
@@ -211,7 +408,7 @@ async function pushToHomeAssistant() {
     setFeedback(`Network error: ${err.message || err}`, "err");
   } finally {
     btn.disabled = false;
-    btn.textContent = "Push Cookies to Home Assistant";
+    btn.textContent = "Push Cookies";
   }
 }
 
@@ -230,6 +427,7 @@ async function init() {
   if (stored.haUrl) document.getElementById("ha-url").value = stored.haUrl;
   if (stored.haToken) document.getElementById("ha-token").value = stored.haToken;
   if (stored.accountId) document.getElementById("account-id").value = stored.accountId;
+  if (stored.syncDays) document.getElementById("sync-days").value = String(stored.syncDays);
   document.getElementById("auto-sync").checked = Boolean(stored.autoSync);
   updateLastSyncText(stored.lastSyncAt);
   if (stored.lastSyncError) {
@@ -237,6 +435,9 @@ async function init() {
   }
 
   await loadCookies();
+
+  document.getElementById("sync-data-btn").addEventListener("click", syncDataToHomeAssistant);
+  document.getElementById("sync-days").addEventListener("change", saveSettings);
 
   document.getElementById("open-portal-btn").addEventListener("click", () => {
     api.tabs.create({ url: PORTAL_URL });

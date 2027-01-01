@@ -201,6 +201,36 @@
           "description": "Trigger an immediate data refresh (or reload an expired entry) after saving the new cookies."
         }
       }
+    },
+    "import_data": {
+      "name": "Import browser-fetched portal data",
+      "description": "Import raw account summary HTML, bill detail HTML, and hourly/daily usage CSVs fetched directly by your browser extension (bypasses server-side Cloudflare challenges on Python clients).",
+      "fields": {
+        "account_id": {
+          "name": "Account ID",
+          "description": "Optional 10-digit Veolia account ID to target when multiple accounts are configured."
+        },
+        "account_summary_html": {
+          "name": "Account summary HTML",
+          "description": "Raw HTML from mywater.veolia.us/account-summary."
+        },
+        "bill_detail_html": {
+          "name": "Bill detail HTML",
+          "description": "Optional raw HTML from /account/{id}/bill/{bill_id}."
+        },
+        "unread_messages": {
+          "name": "Unread messages",
+          "description": "Optional unread count integer or JSON response from /message-center/unread-count."
+        },
+        "hourly_csv": {
+          "name": "Hourly usage CSV",
+          "description": "Raw hourly CSV text (or list of CSV chunks) from /cp-vna-suez-water-usage/csv/.../HOURLY/GAL."
+        },
+        "daily_csv": {
+          "name": "Daily usage CSV",
+          "description": "Raw daily CSV text from /cp-vna-suez-water-usage/csv/.../DAILY/GAL."
+        }
+      }
     }
   }
 }

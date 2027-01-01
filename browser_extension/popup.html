@@ -35,7 +35,7 @@
     <section class="card">
       <h2>Direct Push to Home Assistant</h2>
       <p class="hint">
-        Pushes fresh cookies directly to <code>veolia_us.update_session</code> without opening DevTools.
+        Push cookies to <code>veolia_us.update_session</code>, or sync portal data directly from your browser to <code>veolia_us.import_data</code> (bypasses Cloudflare 403 on Home Assistant).
       </p>
 
       <label class="field">
@@ -71,14 +71,28 @@
         />
       </label>
 
+      <label class="field">
+        <span>Browser data sync window</span>
+        <select id="sync-days">
+          <option value="14">Last 14 days (fast)</option>
+          <option value="30">Last 30 days</option>
+          <option value="90">Last 90 days (backfill)</option>
+        </select>
+      </label>
+
       <label class="checkbox-row">
         <input type="checkbox" id="auto-sync" />
         <span>Auto-push cookies whenever I sign into mywater.veolia.us</span>
       </label>
 
-      <button class="btn btn-primary" id="push-ha-btn" type="button" disabled>
-        Push Cookies to Home Assistant
-      </button>
+      <div class="btn-row" style="margin-bottom: 8px;">
+        <button class="btn btn-primary" id="sync-data-btn" type="button" disabled>
+          Sync Data to HA
+        </button>
+        <button class="btn btn-secondary" id="push-ha-btn" type="button" disabled>
+          Push Cookies
+        </button>
+      </div>
       <p class="feedback" id="feedback" role="status"></p>
       <p class="meta" id="last-sync"></p>
     </section>

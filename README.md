@@ -67,7 +67,9 @@ Use the included **[Veolia Water US — Cookie Helper Browser Extension](browser
 1. Download `veolia-us-cookie-helper.zip` (Chromium) or `veolia-us-cookie-helper-firefox.zip` (Firefox) from the [latest Release](https://github.com/Tecnico1931/veolia-us-ha/releases/latest) and install it per the [extension README](browser_extension/README.md).
 2. Sign into [`https://mywater.veolia.us`](https://mywater.veolia.us) normally (completing Cloudflare + Email/SMS OTP).
 3. Click the extension toolbar icon → **Copy for HA Setup** → paste directly into Home Assistant's **Browser Session Cookies** step.
-4. *(Optional 1-click refresh & auto-sync)* Enter your Home Assistant URL and a Long-Lived Access Token inside the extension popup to push fresh cookies directly to `veolia_us.update_session` (or enable **Auto-push cookies whenever I sign into mywater.veolia.us**).
+4. *(1-click Push Cookies or Direct Browser Data Sync)* Enter your Home Assistant URL and a Long-Lived Access Token inside the extension popup:
+   - **Sync Data to HA (`v0.7.0+`):** Fetches `/account-summary`, bill detail, and hourly/daily CSVs right inside your authenticated browser and posts them directly to `veolia_us.import_data` — works even when Cloudflare returns `HTTP 403` to Home Assistant's Python client without issuing a `cf_clearance` cookie.
+   - **Push Cookies:** Pushes fresh cookies directly to `veolia_us.update_session` (or enable **Auto-push cookies whenever I sign into mywater.veolia.us**) so Home Assistant can poll automatically whenever Cloudflare allows it.
 
 *(Manual DevTools fallback: sign into `mywater.veolia.us`, open DevTools → Network → reload `/account-summary` → right-click `account-summary` → **Copy as cURL** → paste into Home Assistant.)*
 

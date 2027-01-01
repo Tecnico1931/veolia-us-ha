@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 SERVICE_UPDATE_SESSION = "update_session"
+SERVICE_IMPORT_DATA = "import_data"
 
 try:
     from homeassistant.helpers import config_validation as cv
@@ -53,8 +54,20 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     from homeassistant.exceptions import HomeAssistantError, Unauthorized
     from homeassistant.helpers import config_validation as cv
 
-    if hass.services.has_service(DOMAIN, SERVICE_UPDATE_SESSION):
+    if (
+        hass.services.has_service(DOMAIN, SERVICE_UPDATE_SESSION)
+        and hass.services.has_service(DOMAIN, SERVICE_IMPORT_DATA)
+    ):
         return True
+
+    async def _require_admin(call: ServiceCall) -> None:
+        if call.context.user_id is not None:
+            user = await hass.auth.async_get_user(call.context.user_id)
+            if user is None or not user.is_admin:
+                raise Unauthorized(
+                    context=call.context,
+                    permission="admin",
+                )
 
     service_schema = vol.Schema(
         {
@@ -65,14 +78,19 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         }
     )
 
+    import_schema = vol.Schema(
+        {
+            vol.Optional("account_id"): cv.string,
+            vol.Optional("account_summary_html"): cv.string,
+            vol.Optional("bill_detail_html"): cv.string,
+            vol.Optional("unread_messages"): vol.Any(int, cv.string),
+            vol.Optional("hourly_csv"): vol.Any(cv.string, [cv.string]),
+            vol.Optional("daily_csv"): cv.string,
+        }
+    )
+
     async def _handle_update_session(call: ServiceCall) -> None:
-        if call.context.user_id is not None:
-            user = await hass.auth.async_get_user(call.context.user_id)
-            if user is None or not user.is_admin:
-                raise Unauthorized(
-                    context=call.context,
-                    permission="admin",
-                )
+        await _require_admin(call)
 
         cookies, ua = normalize_service_cookies(
             call.data["cookies"], call.data.get("user_agent")
@@ -127,12 +145,78 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
             len(matched),
         )
 
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_UPDATE_SESSION,
-        _handle_update_session,
-        schema=service_schema,
-    )
+    async def _handle_import_data(call: ServiceCall) -> None:
+        await _require_admin(call)
+
+        has_payload = any(
+            call.data.get(k) is not None
+            for k in (
+                "account_summary_html",
+                "bill_detail_html",
+                "unread_messages",
+                "hourly_csv",
+                "daily_csv",
+            )
+        )
+        if not has_payload:
+            raise HomeAssistantError(
+                "veolia_us.import_data requires at least one of account_summary_html, "
+                "bill_detail_html, unread_messages, hourly_csv, or daily_csv."
+            )
+
+        target_account = (call.data.get("account_id") or "").strip()
+        entries = hass.config_entries.async_entries(DOMAIN)
+        matched = [
+            entry
+            for entry in entries
+            if entry.disabled_by is None
+            and (not target_account or entry.data.get(CONF_ACCOUNT_ID) == target_account)
+        ]
+        if not matched:
+            raise HomeAssistantError(
+                "No enabled Veolia Water US config entry found"
+                + (f" for account_id={target_account}" if target_account else "")
+                + "."
+            )
+
+        imported_entries = 0
+        for entry in matched:
+            coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+            if coordinator is None:
+                continue
+            await coordinator.async_import_browser_data(
+                account_summary_html=call.data.get("account_summary_html"),
+                bill_detail_html=call.data.get("bill_detail_html"),
+                unread_messages=call.data.get("unread_messages"),
+                hourly_csv=call.data.get("hourly_csv"),
+                daily_csv=call.data.get("daily_csv"),
+            )
+            imported_entries += 1
+
+        if imported_entries == 0:
+            raise HomeAssistantError(
+                "Veolia Water US integration is not currently loaded; reload it first."
+            )
+
+        _LOGGER.info(
+            "Imported browser-fetched Veolia Water US data for %d config entry(s)",
+            imported_entries,
+        )
+
+    if not hass.services.has_service(DOMAIN, SERVICE_UPDATE_SESSION):
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_UPDATE_SESSION,
+            _handle_update_session,
+            schema=service_schema,
+        )
+    if not hass.services.has_service(DOMAIN, SERVICE_IMPORT_DATA):
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_IMPORT_DATA,
+            _handle_import_data,
+            schema=import_schema,
+        )
     return True
 
 

@@ -54,7 +54,13 @@ from .const import (
     SESSION_EXPIRED,
     UNIT_GAL,
 )
-from .models import AccountSummary, DailyUsagePoint, VeoliaData
+from .models import AccountSummary, DailyUsagePoint, HourlyUsagePoint, VeoliaData
+from .parser import (
+    parse_account_summary,
+    parse_bill_detail,
+    parse_daily_csv,
+    parse_hourly_csv,
+)
 from .stats import async_import_hourly_statistics
 
 _LOGGER = logging.getLogger(__name__)
@@ -343,6 +349,169 @@ class VeoliaUSCoordinator(DataUpdateCoordinator[VeoliaData]):
         """Request a full historical hourly backfill on the next refresh."""
         self._force_backfill = True
         await self.async_request_refresh()
+
+    async def async_import_browser_data(
+        self,
+        *,
+        account_summary_html: str | None = None,
+        bill_detail_html: str | None = None,
+        unread_messages: int | str | None = None,
+        hourly_csv: str | list[str] | None = None,
+        daily_csv: str | None = None,
+    ) -> VeoliaData:
+        """Import raw HTML/CSV payloads fetched directly by the user's browser extension.
+
+        Bypasses server-side Cloudflare challenges on Python/aiohttp while using the exact
+        same parsers, Recorder statistics importer, leak analytics, and HA Store cache.
+        """
+        tz = self._local_tz()
+        now_local = datetime.now(tz)
+        today_local = now_local.date()
+        prev = self.data or self._cached_data
+
+        if account_summary_html:
+            summary = parse_account_summary(
+                account_summary_html, fallback_account_id=self.account_id
+            )
+        elif prev is not None:
+            summary = prev.summary
+        else:
+            summary = AccountSummary(
+                account_id=self.account_id,
+                account_label=self.account_label,
+            )
+
+        bill_breakdown = prev.bill_breakdown if prev is not None else None
+        if bill_detail_html:
+            bill_id = summary.latest_bill_id or "browser"
+            bill_breakdown = parse_bill_detail(bill_detail_html, bill_id)
+
+        parsed_unread = prev.unread_messages if prev is not None else None
+        if unread_messages is not None:
+            if isinstance(unread_messages, int):
+                parsed_unread = unread_messages
+            else:
+                import json as _json
+
+                raw_str = str(unread_messages).strip()
+                try:
+                    decoded = _json.loads(raw_str)
+                    if isinstance(decoded, int):
+                        parsed_unread = decoded
+                    elif isinstance(decoded, dict):
+                        for key in ("count", "unread", "unread_count", "total"):
+                            if isinstance(decoded.get(key), int):
+                                parsed_unread = decoded[key]
+                                break
+                except ValueError:
+                    if raw_str.isdigit():
+                        parsed_unread = int(raw_str)
+
+        hourly_points: list[HourlyUsagePoint] = []
+        hourly_succeeded = False
+        if hourly_csv:
+            chunks = [hourly_csv] if isinstance(hourly_csv, str) else list(hourly_csv)
+            dedup: dict[tuple[str, datetime], HourlyUsagePoint] = {}
+            for chunk in chunks:
+                if not chunk or not chunk.strip():
+                    continue
+                for pt in parse_hourly_csv(chunk, tz):
+                    dedup[(pt.meter_id, pt.start_utc)] = pt
+            if dedup:
+                hourly_points = sorted(dedup.values(), key=lambda p: p.start_utc)
+                hourly_succeeded = True
+
+        daily_points: list[DailyUsagePoint] = []
+        daily_succeeded = False
+        if daily_csv and daily_csv.strip():
+            parsed_daily = parse_daily_csv(daily_csv)
+            if parsed_daily:
+                daily_points = parsed_daily
+                daily_succeeded = True
+
+        rate_per_gal = (
+            bill_breakdown.effective_rate_per_gallon if bill_breakdown else None
+        )
+        if hourly_succeeded:
+            try:
+                imported_count = await async_import_hourly_statistics(
+                    self.hass,
+                    self.account_id,
+                    summary.account_label or self.account_label,
+                    hourly_points,
+                    unit=self.configured_unit,
+                    rate_per_gallon=rate_per_gal,
+                    import_cost=self.import_cost_stats,
+                )
+                if imported_count > 0:
+                    self._backfill_completed = True
+                    self._force_backfill = False
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning(
+                    "Failed to import Recorder statistics from browser sync for %s: %s",
+                    self.account_id[-4:],
+                    err,
+                )
+
+        valid_hourly = [p for p in hourly_points if p.is_valid_reading]
+        if valid_hourly:
+            last_valid_utc = valid_hourly[-1].start_utc
+        elif prev is not None:
+            last_valid_utc = prev.last_valid_reading_utc
+        else:
+            last_valid_utc = None
+
+        if daily_succeeded:
+            yesterday_gal, last_7d_gal, last_30d_gal = _summarize_daily_usage(
+                daily_points, today_local
+            )
+        elif prev is not None:
+            yesterday_gal = prev.yesterday_gallons
+            last_7d_gal = prev.last_7d_gallons
+            last_30d_gal = prev.last_30d_gallons
+        else:
+            yesterday_gal, last_7d_gal, last_30d_gal = None, None, None
+
+        if daily_succeeded or hourly_succeeded:
+            excluded_days = await self._async_fetch_exclusion_active_days(
+                today_local - timedelta(days=4),
+                now_local,
+                tz,
+            )
+            analytics = compute_usage_analytics(
+                daily_points if daily_succeeded else (prev.daily_points if prev else []),
+                hourly_points if hourly_succeeded else (prev.hourly_points if prev else []),
+                today_local,
+                leak_continuous_hours=self.leak_continuous_hours,
+                high_usage_threshold_pct=float(self.high_usage_threshold_pct),
+                excluded_days=excluded_days,
+            )
+        elif prev is not None:
+            analytics = prev.analytics
+        else:
+            analytics = None
+
+        new_data = VeoliaData(
+            summary=summary,
+            bill_breakdown=bill_breakdown,
+            unread_messages=parsed_unread,
+            hourly_points=hourly_points if hourly_succeeded else (prev.hourly_points if prev else []),
+            daily_points=daily_points if daily_succeeded else (prev.daily_points if prev else []),
+            last_valid_reading_utc=last_valid_utc,
+            yesterday_gallons=yesterday_gal,
+            last_7d_gallons=last_7d_gal,
+            last_30d_gallons=last_30d_gal,
+            fetched_at_utc=datetime.now(timezone.utc),
+            analytics=analytics,
+        )
+        self._mark_session_connected()
+        self._cached_data = new_data
+        try:
+            await self._store.async_save(new_data.to_cache_dict())
+        except Exception as store_err:  # noqa: BLE001
+            _LOGGER.debug("Could not persist Veolia snapshot cache: %s", store_err)
+        self.async_set_updated_data(new_data)
+        return new_data
 
     async def async_shutdown(self) -> None:
         """Close underlying HTTP client session and cancel keep-alive."""

@@ -223,6 +223,7 @@ class _FakeCoordinator:
     def __init__(self) -> None:
         self._suppress_next_reload = False
         self.applied: list[tuple[dict[str, str], str | None, bool]] = []
+        self.imported: list[dict[str, object]] = []
 
     async def async_apply_session_cookies(
         self,
@@ -232,6 +233,9 @@ class _FakeCoordinator:
         refresh: bool = True,
     ) -> None:
         self.applied.append((dict(cookies), user_agent, refresh))
+
+    async def async_import_browser_data(self, **kwargs: object) -> None:
+        self.imported.append(dict(kwargs))
 
 
 class TestUpdateSessionService(unittest.TestCase):
@@ -312,6 +316,40 @@ class TestUpdateSessionService(unittest.TestCase):
 
         self.assertEqual(len(ce.update_calls), 0)
         self.assertEqual(len(coord.applied), 0)
+
+    def test_import_data_service_routes_payload_and_enforces_admin(self) -> None:
+        hass, coord, _ce = self._make_hass(cookies={"SSESSabc": "old"})
+        asyncio.run(async_setup(hass, {}))
+        handler = hass.services.handlers[(DOMAIN, "import_data")]
+
+        non_admin_call = types.SimpleNamespace(
+            data={"account_summary_html": "<html>ok</html>"},
+            context=types.SimpleNamespace(user_id="user_1"),
+        )
+        with self.assertRaises(Unauthorized):
+            asyncio.run(handler(non_admin_call))
+        self.assertEqual(len(coord.imported), 0)
+
+        empty_call = types.SimpleNamespace(
+            data={},
+            context=types.SimpleNamespace(user_id="admin_1"),
+        )
+        with self.assertRaises(HomeAssistantError):
+            asyncio.run(handler(empty_call))
+
+        admin_call = types.SimpleNamespace(
+            data={
+                "account_id": "1234567890",
+                "account_summary_html": "<html>summary</html>",
+                "hourly_csv": ["h1", "h2"],
+                "daily_csv": "d1",
+            },
+            context=types.SimpleNamespace(user_id="admin_1"),
+        )
+        asyncio.run(handler(admin_call))
+        self.assertEqual(len(coord.imported), 1)
+        self.assertEqual(coord.imported[0]["hourly_csv"], ["h1", "h2"])
+        self.assertEqual(coord.imported[0]["daily_csv"], "d1")
 
 
 if __name__ == "__main__":
