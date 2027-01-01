@@ -351,6 +351,17 @@ class TestUpdateSessionService(unittest.TestCase):
         self.assertEqual(coord.imported[0]["hourly_csv"], ["h1", "h2"])
         self.assertEqual(coord.imported[0]["daily_csv"], "d1")
 
+        # 14-digit display account number (1000-prefixed) should also match 10-digit entry
+        display_acct_call = types.SimpleNamespace(
+            data={
+                "account_id": "10001234567890",
+                "account_summary_html": "<html>summary2</html>",
+            },
+            context=types.SimpleNamespace(user_id="admin_1"),
+        )
+        asyncio.run(handler(display_acct_call))
+        self.assertEqual(len(coord.imported), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

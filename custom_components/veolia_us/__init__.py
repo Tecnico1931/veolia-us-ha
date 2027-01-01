@@ -30,6 +30,14 @@ except ImportError:  # Standalone unit tests run without homeassistant installed
     CONFIG_SCHEMA = None
 
 
+def _normalize_account_id(raw: Any) -> str:
+    """Normalize a 10-digit portal account ID or 14-digit display number (1000-prefixed)."""
+    cleaned = str(raw or "").strip()
+    if len(cleaned) == 14 and cleaned.startswith("1000") and cleaned.isdigit():
+        return cleaned[4:]
+    return cleaned
+
+
 def normalize_service_cookies(
     raw_cookies: dict[str, Any] | str,
     user_agent: str | None = None,
@@ -100,13 +108,14 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
                 "No valid cookies were provided to veolia_us.update_session."
             )
 
-        target_account = (call.data.get("account_id") or "").strip()
+        target_account = _normalize_account_id(call.data.get("account_id"))
         should_refresh = bool(call.data.get("refresh", True))
         entries = hass.config_entries.async_entries(DOMAIN)
         matched = [
             entry
             for entry in entries
-            if not target_account or entry.data.get(CONF_ACCOUNT_ID) == target_account
+            if not target_account
+            or _normalize_account_id(entry.data.get(CONF_ACCOUNT_ID)) == target_account
         ]
         if not matched:
             raise HomeAssistantError(
@@ -164,13 +173,16 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
                 "bill_detail_html, unread_messages, hourly_csv, or daily_csv."
             )
 
-        target_account = (call.data.get("account_id") or "").strip()
+        target_account = _normalize_account_id(call.data.get("account_id"))
         entries = hass.config_entries.async_entries(DOMAIN)
         matched = [
             entry
             for entry in entries
             if entry.disabled_by is None
-            and (not target_account or entry.data.get(CONF_ACCOUNT_ID) == target_account)
+            and (
+                not target_account
+                or _normalize_account_id(entry.data.get(CONF_ACCOUNT_ID)) == target_account
+            )
         ]
         if not matched:
             raise HomeAssistantError(

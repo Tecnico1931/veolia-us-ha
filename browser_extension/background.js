@@ -5,6 +5,14 @@ const MIN_SYNC_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes debounce unless sessi
 const CLEAR_BADGE_ALARM = "veolia_clear_badge";
 const COOKIE_DEBOUNCE_ALARM = "veolia_cookie_sync_debounce";
 
+function normalizeAccountId(raw) {
+  const digits = String(raw || "").replace(/\D+/g, "");
+  if (digits.length === 14 && digits.startsWith("1000")) {
+    return digits.slice(4);
+  }
+  return digits;
+}
+
 function cookiesToMap(cookies) {
   // Prefer most specific domain and latest expiration when duplicates exist
   const sorted = [...cookies].sort((a, b) => {
@@ -88,8 +96,9 @@ async function tryAutoSync() {
     user_agent: navigator.userAgent,
     refresh: true,
   };
-  if (cfg.accountId) {
-    payload.account_id = cfg.accountId;
+  const normalizedAccountId = normalizeAccountId(cfg.accountId);
+  if (normalizedAccountId) {
+    payload.account_id = normalizedAccountId;
   }
 
   try {

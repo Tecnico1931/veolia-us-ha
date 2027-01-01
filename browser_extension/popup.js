@@ -113,7 +113,7 @@ async function loadCookies() {
 async function saveSettings() {
   const haUrl = normalizeHaUrl(document.getElementById("ha-url").value);
   const haToken = document.getElementById("ha-token").value.trim();
-  const accountId = document.getElementById("account-id").value.trim();
+  const accountId = normalizeAccountId(document.getElementById("account-id").value);
   const autoSync = document.getElementById("auto-sync").checked;
   const syncDays = Number(document.getElementById("sync-days").value || 14);
   await api.storage.local.set({ haUrl, haToken, accountId, autoSync, syncDays });
@@ -133,9 +133,19 @@ function addDays(dt, delta) {
   return copy;
 }
 
+function normalizeAccountId(raw) {
+  const digits = String(raw || "").replace(/\D+/g, "");
+  if (digits.length === 14 && digits.startsWith("1000")) {
+    return digits.slice(4);
+  }
+  return digits;
+}
+
 function extractAccountIdFromHtml(html) {
-  const m = html.match(/\/(?:water-usage|account-summary|account)\/(\d{8,14})\b/);
-  return m ? m[1] : "";
+  const usageMatch = html.match(/\/water-usage\/(\d{8,14})\b/);
+  if (usageMatch) return normalizeAccountId(usageMatch[1]);
+  const genericMatch = html.match(/\/(?:account-summary|account)\/(\d{8,14})\b/);
+  return genericMatch ? normalizeAccountId(genericMatch[1]) : "";
 }
 
 function extractBillIdFromHtml(html) {
@@ -155,7 +165,7 @@ async function syncDataToHomeAssistant() {
   setFeedback("");
   const haUrl = normalizeHaUrl(document.getElementById("ha-url").value);
   const haToken = document.getElementById("ha-token").value.trim();
-  const configuredAccountId = document.getElementById("account-id").value.trim();
+  const configuredAccountId = normalizeAccountId(document.getElementById("account-id").value);
   const syncDays = Math.max(7, Math.min(90, Number(document.getElementById("sync-days").value || 14)));
 
   if (!haUrl) {
@@ -321,7 +331,7 @@ async function pushToHomeAssistant() {
   setFeedback("");
   const haUrl = normalizeHaUrl(document.getElementById("ha-url").value);
   const haToken = document.getElementById("ha-token").value.trim();
-  const accountId = document.getElementById("account-id").value.trim();
+  const accountId = normalizeAccountId(document.getElementById("account-id").value);
 
   if (!haUrl) {
     setFeedback("Enter a valid Home Assistant URL (e.g. https://ha.example.com).", "err");
